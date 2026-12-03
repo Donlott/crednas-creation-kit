@@ -27,7 +27,7 @@ from localization import Translator, JAPANESE
 from asset_index import AssetIndex
 from item_index import reference_ids
 
-VERSION = '1.04'
+VERSION = '1.05'
 MESSAGE_TABLES = ('Person','Job','Skill','Item','Clan','Roster','ScoutInfo','System_Facility','System_Notice','System_Hub','System_Gmap','System_Dungeon','System','BattleTitle','Spot','Divination','Shop','Legion')
 FORMATS = {'u8': 'B', 's8': 'b', 'b8': 'B', 'bool': 'B', 'u16': 'H',
            's16': 'h', 'b16': 'H', 'u32': 'I', 's32': 'i', 'b32': 'I', 'int':'i'}
@@ -2215,6 +2215,9 @@ def main():
                 self.filter_aids();self.show_aid(self.current_aid)
 
         def clear_previews(self):
+            cleanup=getattr(self,'skill_reading_cleanup',None)
+            if cleanup:
+                cleanup();self.skill_reading_cleanup=None
             for job in self.pending_previews.values():
                 self.after_cancel(job)
             self.pending_previews.clear()
@@ -2278,6 +2281,8 @@ def main():
                 preview.configure(text=result.text,
                     style='Missing.TLabel' if result.source in ('Partial glossary','Untranslated') else 'English.TLabel')
                 source_label.set(badges.get(result.source,result.source))
+            refresh=getattr(self,'skill_reading_refresh',None)
+            if refresh:refresh()
 
         def reference_row(self, body, row, field, record):
             value = self.doc.value(record,field)

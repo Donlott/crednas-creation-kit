@@ -4,6 +4,27 @@ Choose **Skills**, select a source file and search by identifier or readable nam
 
 The editor exposes numeric values, flags, stat modifiers, vectors, reference lists and grouped conditions. Numeric controls enforce their storage bounds; lists and condition groups retain their nesting. Unknown codes remain raw.
 
+## Read effects and activation conditions
+
+**Overview**, **Effects** and **Conditions** include live readings of the current values, including edits you have not applied yet. Known numeric fields have explanations beside their controls. The original numbers remain editable; interpretations do not rewrite or normalize them.
+
+The **Interpretation** tab brings together the record's role, direct effect, two numeric condition checks, timing and non-neutral stat modifiers. Its component list follows attached/granted helpers and shows separate burst alternates and combat-art upgrades. Select a component and choose **Open selected component**, or double-click it, to inspect its actual record. These links do not mean every effect is active together. Sources remain distinct; a missing component requires its source file to be loaded.
+
+For example, the type-0 Guardian's Duty entry associated with **Teach Guardian** is a grant wrapper. Its damage modifier is in a linked effect. Buccar's innate Guardian's Duty is a separate **type-10** definition. Check the SID, role and links when several entries share one displayed name.
+
+| Field | Reading |
+| --- | --- |
+| Effect operation + parameters | Operation 25 with `[90]` scales damage to 90%; `[80]` means a 20% reduction. Incoming/outgoing meaning depends on context. |
+| Flat combat/unit modifiers | `0` is neutral; Hit `10` means +10 Hit. Physical and magic attack are separate channels. |
+| Multipliers | `1` is neutral, `0.5` means half, `1.5` means 150%. |
+| Condition operands | In these fields, values up to 1000 are literals. Higher selectors include Luck (1005), current HP (1012) and random rolls (1016–1018). These selectors do not apply universally to effect parameters. |
+| Condition comparison | 0: disabled, 1: =, 2: ≠, 3: ≤, 4: ≥, 5: <, 6: >. A roll from 0–199 below Luck gives a nominal Luck/2 percent chance, including half-percentage points for odd Luck. |
+| Maximum stacks | A limit where the effect supports stacking; not the final stat cap. Accelerate uses +1 Speed × 10; Accelerate+ uses +2 × 5. |
+| Expiry events / lifetime | Event selectors and a counter, not a universal turn count. `[3]` does not mean three turns. |
+| Description arguments | Display wording only; changing them does not change mechanical strength. |
+
+Interpretations are based on research of FW **1.00**. Operand/comparison decoding and positive percentage-healing rounding were checked in native code; most effect/stat labels were inferred by comparing descriptions and records. Timing stages, recipient roles and expiry events remain context-dependent. Probable growth bonuses are marked **inferred**; the separate unknown signed-stat block stays raw. Bit meanings, random-choice weights, stack refresh behavior and unrecognized codes remain unresolved. The readings explain data rather than certify in-game behavior.
+
 ## Duplicate or create a variant
 
 1. Open your original data and optionally load the English message folder with **English names…**.

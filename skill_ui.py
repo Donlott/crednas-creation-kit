@@ -1,9 +1,10 @@
-"""Compact SID editor. Enum and floating-point block semantics remain raw."""
+"""Compact SID editor with evidence-labelled live field interpretations."""
 import json
 import tkinter as tk
 from tkinter import ttk
 from item_index import reference_ids
 from dataclasses import replace
+import skill_semantics
 
 LABELS={
  '引数':'Text argument','引数0':'Text arguments','変数':'Variable','コマンド名':'Command name',
@@ -34,7 +35,7 @@ LABELS={
 OFFSETS={0x88:'Required skills A',0x98:'Blocking skills A',0xb8:'Required skills B',0xc8:'Blocking skills B'}
 
 
-def display_field(field):return replace(field,name=OFFSETS.get(field.offset,LABELS.get(field.name,field.label)))
+def display_field(field):return replace(field,name=skill_semantics.LABELS.get(field.offset,OFFSETS.get(field.offset,LABELS.get(field.name,field.label))))
 
 
 def tab_for(field):
@@ -82,15 +83,15 @@ def numeric_list(app,body,index,field,record):
     ttk.Label(body,text=field.label,width=20).grid(row=index,column=0,sticky='nw',pady=3)
     area=tk.Text(body,height=2,width=30,wrap='word',undo=True,font=('DejaVu Sans',9))
     area.insert('1.0',json.dumps(app.doc.value(record,field)));area.grid(row=index,column=1,columnspan=2,sticky='ew',pady=3)
-    ttk.Label(body,text=f'{field.kind} · 0x{field.offset:X}\nJSON integer list',style='Hint.TLabel').grid(row=index,column=3,padx=6)
+    app.skill_reading.hint(body,index,field,column=3)
     app.widgets[field.offset]=(field,area)
 
 
 def stats(app,parent,record):
     body,bind=scroll_body(parent)
-    ttk.Label(body,text='Raw stat blocks. Float units and stacking/scaling semantics are not verified.',style='Hint.TLabel').pack(anchor='w',pady=(0,7))
-    for title,blocks,count in [('Combat blocks',[(0x14a,2,'Signed 16-bit'),(0x15c,4,'Float')],9),
-                                ('Stat blocks',[(0x180,2,'s16 A'),(0x198,4,'Float'),(0x1c4,2,'s16 B'),(0x1da,2,'s16 C')],11)]:
+    ttk.Label(body,text='Flat bonuses: 0 is neutral. Multipliers: 1 is neutral, 0.5 is half. Growth bonuses are inferred; the separate unknown block remains raw. Hover a value for its field details.',style='Hint.TLabel',wraplength=620).pack(anchor='w',pady=(0,7))
+    for title,blocks,count in [('Combat modifiers',[(0x14a,2,'Flat points\n0 = neutral'),(0x15c,4,'Multiplier\n1 = neutral')],9),
+                                ('Unit-stat modifiers',[(0x180,2,'Flat points\n0 = neutral'),(0x198,4,'Multiplier\n1 = neutral'),(0x1c4,2,'Unknown block\nraw signed value'),(0x1da,2,'Growth bonus?\ninferred % points')],11)]:
         box=ttk.LabelFrame(body,text=title,padding=7);box.pack(fill='x',pady=(0,10))
         for col,(start,width,label) in enumerate(blocks,1):
             ttk.Label(box,text=f'{label}\n0x{start:X}',style='Hint.TLabel',justify='center').grid(row=0,column=col,padx=6,pady=(0,4))
@@ -224,6 +225,8 @@ def evidence(app,parent,record):
 def show_skill(app,record):
     active=app.notebook.index('current') if app.notebook.tabs() else 0
     app.clear_previews();app.current=record;app.widgets={}
+    from skill_reading_ui import SkillReading
+    reading=SkillReading(app,record)
     for tab in app.notebook.tabs():app.nametowidget(tab).destroy()
     app.heading.set(app.display(record))
     definitions=[doc.filename for doc in app.documents.values() if doc.prefix=='SID_' and record.pid in doc.by_pid]
@@ -238,17 +241,24 @@ def show_skill(app,record):
         if title=='Overview':
             from skill_variant_ui import tools
             tools(app,body,record);first=1
-        tip='Codes and bitmasks remain raw numbers. Hover a field to inspect its original name, type and offset.'
+        if title in ('Overview','Effects','Conditions'):
+            reading.summary(body,first,title);first+=1
+        tip='Known fields have live explanations; raw values remain editable. Inferred meanings are marked. Hover for original field details.'
         if title=='Conditions':tip='Grouped skill references: one JSON list per line, or use the group editor. Boolean group semantics remain unverified.'
-        ttk.Label(body,text=tip,style='Hint.TLabel',wraplength=740).grid(row=first,column=0,columnspan=4,sticky='w',pady=(0,7))
+        ttk.Label(body,text=tip,style='Hint.TLabel',wraplength=620).grid(row=first,column=0,columnspan=4,sticky='w',pady=(0,7))
         for i,original in enumerate(fields,first+1):
             f=display_field(original)
             if f.kind in ('s16[]','u8[]'):numeric_list(app,body,i,f,record)
-            elif f.kind in ('float','u8','s8','u16','s16','b16','b32','u32','s32','bool','b8'):app.numeric_row(body,i,f,record)
+            elif f.kind in ('float','u8','s8','u16','s16','b16','b32','u32','s32','bool','b8'):
+                app.numeric_row(body,i,f,record)
+                for hint in body.grid_slaves(row=i,column=2):hint.destroy()
+                reading.hint(body,i,f)
             else:app.reference_row(body,i,f,record)
         body.columnconfigure(1,weight=1,uniform='skill');body.columnconfigure(2,weight=1,uniform='skill');bind()
     used=ttk.Frame(app.notebook,padding=8);app.notebook.add(used,text='Used by')
     usage(app,used,record)
     other=ttk.Frame(app.notebook,padding=8);app.notebook.add(other,text='File references')
     evidence(app,other,record)
+    interpreted=ttk.Frame(app.notebook);app.notebook.add(interpreted,text='Interpretation')
+    reading.build_tab(interpreted);reading.connect_controls()
     app.notebook.select(min(active,len(app.notebook.tabs())-1))
