@@ -16,6 +16,6 @@ The **Publish Linux and Windows release** workflow is manually triggered from Ac
 
 A version comes from the application's `VERSION` value. The workflow refuses to replace an already published release; use a new application version for a new release. The separate Windows workflow can build a downloadable Actions artifact without publishing a release.
 
-The application version is **1.00**. Game-format support and serialized project format identifiers are separate from the application version. Existing configuration locations and project identifiers remain stable for compatibility.
+The application version comes from `VERSION` in `fw_editor.py`. Game-format support and serialized project format identifiers are separate from the application version. Existing configuration locations and project identifiers remain stable for compatibility.
 
 [Guide home](Home.md)

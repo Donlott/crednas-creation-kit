@@ -226,12 +226,22 @@ def growth_fixture():
     return bytes(header+body+struct.pack(f'<{len(order)}Q',*order)+b''.join(struct.pack('<II',*label) for label in labels)+pool)
 
 
-def skill_fixture():
+def skill_fixture(variants=False):
     """Two invented skill records with shared nested and numeric arrays."""
     fields=[('名前','string',8,0x20),('ヘルプ','string',8,0x30),('引数0','string[]',16,0x38),
             ('種類','u8',1,0x68),('必要スキル','data[,]',16,0x88),('無効スキル','data[,]',16,0x98),
             ('値','s16[]',16,0x100),('周期','u8[]',16,0x120),('物攻','s16',2,0x14a),
             ('物攻','float',4,0x15c),('同時習得スキル','data[]',16,0x1f0),('強制装備','data',16,0x238),('表示','b16',2,0x2f2)]
+    if variants:
+        fields.extend([('名前引数','string',8,0x28),('習得優先','u8',1,0x6c),('装備優先','u8',1,0x6f),
+                       ('行動','u8',1,0x75),('効果','u8',1,0xfa),('命中','s16',2,0x152),
+                       ('強化','data',16,0x2b8),('アイコン','string',8,0x370)])
+        present={off for _,_,_,off in fields}
+        for start,width,count,kind in [(0x14a,2,9,'s16'),(0x15c,4,9,'float'),(0x180,2,11,'s16'),
+                                       (0x198,4,11,'float'),(0x1c4,2,11,'s16'),(0x1da,2,11,'s16')]:
+            for i in range(count):
+                off=start+i*width
+                if off not in present:fields.append((f'Stat {off}',kind,width,off));present.add(off)
     occupied={n for _,_,size,offset in fields for n in range(offset,offset+size)}
     for at in range(0x40,904):
         if len(fields)==157:break

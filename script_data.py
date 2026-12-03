@@ -5,7 +5,7 @@ import ctypes.util
 import hashlib
 from pathlib import Path, PurePosixPath
 import sys
-from script_bytecode import Module, ScriptError
+from script_bytecode import Module, ScriptError, STRING_REFERENCES, MAX_COUNT
 
 
 def script_paths(root):
@@ -47,25 +47,65 @@ class ScriptDocument:
         from fw_editor import decompress, Field, Record
         self.filename=filename;self.raw=bytes(raw);self.sha256=hashlib.sha256(self.raw).hexdigest()
         self.module=Module(decompress(raw) if filename.endswith('.zst') else raw)
-        self.strings={};self.instructions={};self.tutorial_programs=set()
+        self.strings={};self.instructions={};self.tutorial_programs=set();self.string_uses={}
         self.fields=(Field('Runtime string constant','string',8,0x20),)
         self.by_offset={0x20:self.fields[0]}
-        self.records=tuple(Record(f'SCRIPT_STRING_{i}',token.start,i) for i,token in enumerate(self.module.constants))
-        self.by_pid={r.pid:r for r in self.records};self.names={r.pid:f'String constant #{r.index}' for r in self.records}
+        self._source_records=tuple(Record(f'SCRIPT_STRING_{i}',token.start,i) for i,token in enumerate(self.module.constants))
+        self._refresh_references()
+
+    def _refresh_references(self):
+        from fw_editor import Record
+        private=tuple(Record(f'SCRIPT_USE_{fi}_{ii}',self.module.functions[fi].instructions[ii].start,
+                             len(self.module.constants)+n) for n,(fi,ii) in enumerate(sorted(self.string_uses)))
+        self.records=self._source_records+private;self.by_pid={r.pid:r for r in self.records}
+        self.names={r.pid:f'String constant #{r.index}' for r in self._source_records}
+        self.names.update({r.pid:'Private string for instruction '+r.pid.removeprefix('SCRIPT_USE_') for r in private})
 
     def value(self,record,field):
+        if record.pid.startswith('SCRIPT_USE_'):
+            fi,ii=map(int,record.pid.removeprefix('SCRIPT_USE_').split('_'));return self.string_uses[(fi,ii)]
         return self.strings.get(record.index,self.module.constants[record.index].text)
 
     @property
-    def modified(self):return bool(self.strings or self.instructions or self.tutorial_programs)
+    def modified(self):return bool(self.strings or self.instructions or self.tutorial_programs or self.string_uses)
 
     @property
-    def changes(self):return {**{('string',i):v for i,v in self.strings.items()},**{('instruction',*k):v for k,v in self.instructions.items()},**{('tutorial',k):True for k in self.tutorial_programs}}
+    def changes(self):return {**{('string',i):v for i,v in self.strings.items()},**{('instruction',*k):v for k,v in self.instructions.items()},**{('tutorial',k):True for k in self.tutorial_programs},**{('string_use',*k):v for k,v in self.string_uses.items()}}
 
-    def clear_edits(self):self.strings={};self.instructions={};self.tutorial_programs=set()
-    def snapshot_edits(self):return deepcopy((self.strings,self.instructions,self.tutorial_programs))
+    def clear_edits(self):
+        self.strings={};self.instructions={};self.tutorial_programs=set();self.string_uses={};self._refresh_references()
+    def snapshot_edits(self):return deepcopy((self.strings,self.instructions,self.tutorial_programs,self.string_uses))
     def restore_edits(self,state):
         self.strings,self.instructions=deepcopy(state[:2]);self.tutorial_programs=deepcopy(state[2]) if len(state)>2 else set()
+        self.string_uses=deepcopy(state[3]) if len(state)>3 else {};self._refresh_references()
+
+    def _string_use(self,fi,ii):
+        if (type(fi) is not int or type(ii) is not int or not 0<=fi<len(self.module.functions)
+                or not 0<=ii<len(self.module.functions[fi].instructions)):
+            raise ScriptError('Unknown string-reference instruction.')
+        ins=self.module.functions[fi].instructions[ii]
+        if ins.name not in STRING_REFERENCES or ins.arguments[0]&1:
+            raise ScriptError('This instruction does not reference a string constant.')
+        return ins
+
+    def string_use_value(self,fi,ii):
+        ins=self._string_use(fi,ii);ci=ins.arguments[0]>>1
+        return self.string_uses.get((fi,ii),self.strings.get(ci,self.module.constants[ci].text))
+
+    def set_string_use(self,fi,ii,value):
+        ins=self._string_use(fi,ii)
+        if not isinstance(value,str) or '\0' in value or len(value.encode('utf8'))*2>MAX_COUNT:
+            raise ScriptError('Enter supported UTF-8 text without a NUL character.')
+        ci=ins.arguments[0]>>1;shared=self.strings.get(ci,self.module.constants[ci].text)
+        if value==shared:self.string_uses.pop((fi,ii),None)
+        else:
+            if (fi,ii) not in self.string_uses and len(self.module.constants)+len(self.string_uses)>=MAX_COUNT:
+                raise ScriptError('Too many string constants.')
+            self.string_uses[(fi,ii)]=value
+        self._refresh_references()
+
+    def clear_string_use(self,fi,ii):
+        self._string_use(fi,ii);self.string_uses.pop((fi,ii),None);self._refresh_references()
 
     def set_string(self,index,value):
         if type(index) is not int or not 0<=index<len(self.module.constants):raise ScriptError('Unknown string constant.')
@@ -89,8 +129,8 @@ class ScriptDocument:
         if self.tutorial_programs:
             from tutorial_data import programs_for_document
             programs,constants=programs_for_document(self)
-            return self.module.rebuild(self.strings,self.instructions,reviewed_programs=programs,extra_constants=constants)
-        return self.module.rebuild(self.strings,self.instructions)
+            return self.module.rebuild(self.strings,self.instructions,reviewed_programs=programs,extra_constants=constants,string_uses=self.string_uses)
+        return self.module.rebuild(self.strings,self.instructions,string_uses=self.string_uses)
 
     def build(self):
         if not self.modified:return self.raw
@@ -102,10 +142,11 @@ class ScriptDocument:
                 'strings':[{'index':i,'value':v} for i,v in sorted(self.strings.items())],
                 'instructions':[{'function':fi,'instruction':ii,'opcode':op,'arguments':list(args)} for (fi,ii),(op,args) in sorted(self.instructions.items())]}
         if self.tutorial_programs:project.update(format='fw-script-edits-v2',tutorial_programs=sorted(self.tutorial_programs))
+        if self.string_uses:project.update(format='fw-script-edits-v3',string_uses=[{'function':fi,'instruction':ii,'value':v} for (fi,ii),v in sorted(self.string_uses.items())])
         return project
 
     def load_project(self,project):
-        if not isinstance(project,dict) or project.get('format') not in ('fw-script-edits-v1','fw-script-edits-v2') or project.get('source_file')!=self.filename or project.get('source_sha256')!=self.sha256:raise ScriptError('Script project does not match the original source file.')
+        if not isinstance(project,dict) or project.get('format') not in ('fw-script-edits-v1','fw-script-edits-v2','fw-script-edits-v3') or project.get('source_file')!=self.filename or project.get('source_sha256')!=self.sha256:raise ScriptError('Script project does not match the original source file.')
         fresh=ScriptDocument(self.raw,self.filename);seen=set()
         for item in project.get('strings',[]):
             index=item['index']
@@ -116,11 +157,19 @@ class ScriptDocument:
             key=item['function'],item['instruction']
             if key in seen:raise ScriptError('Duplicate instruction edit.')
             seen.add(key);fresh.set_instruction(*key,item['opcode'],item['arguments'])
-        if project.get('format')=='fw-script-edits-v2':
-            keys=project.get('tutorial_programs')
+        if project.get('format') in ('fw-script-edits-v2','fw-script-edits-v3'):
+            keys=project.get('tutorial_programs',[] if project.get('format')=='fw-script-edits-v3' else None)
             if not isinstance(keys,list) or any(not isinstance(k,str) for k in keys) or len(set(keys))!=len(keys):raise ScriptError('Invalid tutorial program list.')
             fresh.tutorial_programs=set(keys)
         elif project.get('tutorial_programs'):raise ScriptError('Tutorial programs require a v2 script project.')
+        edits=project.get('string_uses',[])
+        if not isinstance(edits,list) or (edits and project.get('format')!='fw-script-edits-v3'):
+            raise ScriptError('Private string edits require a v3 script project.')
+        seen=set()
+        for item in edits:
+            key=item['function'],item['instruction']
+            if key in seen:raise ScriptError('Duplicate private string edit.')
+            seen.add(key);fresh.set_string_use(*key,item['value'])
         fresh.build_raw() # Validate the entire round trip before committing.
         self.restore_edits(fresh.snapshot_edits())
 
@@ -151,6 +200,8 @@ def load_with_scripts(documents,sources,base,project,loader=None):
         loader=load_suite_project
     trial_docs=dict(documents);trial_sources=dict(sources)
     prepare_project(trial_docs,trial_sources,base,project)
+    from text_data import prepare_project as prepare_messages
+    prepare_messages(trial_docs,trial_sources,base,project)
     from mount_data import prepare_project as prepare_mounts
     from battalion_data import prepare_project as prepare_battalions
     prepare_mounts(trial_docs,trial_sources,project)

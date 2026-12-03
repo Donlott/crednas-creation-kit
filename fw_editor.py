@@ -27,7 +27,7 @@ from localization import Translator, JAPANESE
 from asset_index import AssetIndex
 from item_index import reference_ids
 
-VERSION = '1.03'
+VERSION = '1.04'
 MESSAGE_TABLES = ('Person','Job','Skill','Item','Clan','Roster','ScoutInfo','System_Facility','System_Notice','System_Hub','System_Gmap','System_Dungeon','System','BattleTitle','Spot','Divination','Shop','Legion')
 FORMATS = {'u8': 'B', 's8': 'b', 'b8': 'B', 'bool': 'B', 'u16': 'H',
            's16': 'h', 'b16': 'H', 'u32': 'I', 's32': 'i', 'b32': 'I', 'int':'i'}
@@ -96,7 +96,8 @@ def edit_summary(doc):
     items=getattr(doc,'added_item_count',0)
     characters=getattr(doc,'added_character_count',0)
     classes=getattr(doc,'added_class_count',0)
-    return f'{len(doc.changes)} edited fields'+(f' · {added} added entries' if added else '')+(f' · {lists} new lists' if lists else '')+(f' · {items} new items' if items else '')+(f' · {classes} new classes' if classes else '')+(f' · {characters} new characters' if characters else '')
+    skills=getattr(doc,'added_skill_count',0)
+    return f'{len(doc.changes)} edited fields'+(f' · {added} added entries' if added else '')+(f' · {lists} new lists' if lists else '')+(f' · {items} new items' if items else '')+(f' · {classes} new classes' if classes else '')+(f' · {characters} new characters' if characters else '')+(f' · {skills} new skills' if skills else '')
 
 
 def float32(value):
@@ -605,7 +606,11 @@ from legion_data import create_model as create_legion_model
 Legion=create_legion_model(EditableTable,DataError)
 
 
-class Skill(EditableTable):
+from skill_creation import create_mixin as create_skill_creation
+SkillCreation=create_skill_creation(Record,DataError,FORMATS,TEXT_TYPES,LIST_TYPES,FLOAT_TYPES,NUMERIC_ARRAYS)
+
+
+class Skill(SkillCreation,EditableTable):
     group_name='スキル';layout=(904,157);prefix='SID_'
     filename='Skill.bin';project_format='fw-skill-edits-v1'
 
@@ -617,16 +622,62 @@ class Skill(EditableTable):
             for field in self.fields:self.original(row,field)
 
     def project(self):
-        return {**super().project(),'source_file':self.filename}
+        project={**super().project(),'source_file':self.filename}
+        if self.new_skills or self.skill_texts:
+            project.update(format='fw-skill-edits-v2',new_skills=[
+                {'sid':key,'values':{str(off):deepcopy(value) for off,value in values.items()}}
+                for key,values in self.new_skills.items()],skill_texts=deepcopy(self.skill_texts))
+        return project
+
+    def build(self):
+        if not self.new_skills:return super().build()
+        from record_expansion import expanded_raw
+        expanded=type(self)(expanded_raw(self,DataError,self.new_skills))
+        for (pid,off),value in self.changes.items():
+            if pid not in self.new_skills:expanded.set(*expanded.edit_target(pid,off),value)
+        for key in self.new_skills:
+            for f in self.fields:expanded.set(expanded.by_pid[key],expanded.by_offset[f.offset],self.value(self.by_pid[key],f))
+        return expanded.build()
 
     def load_project(self,project):
-        if project.get('source_file')!=self.filename:raise DataError('Skill project belongs to a different source file.')
-        super().load_project(project)
+        if project.get('format') not in ('fw-skill-edits-v1','fw-skill-edits-v2') or project.get('source_file')!=self.filename or project.get('source_sha256')!=self.fingerprint:
+            raise DataError('Skill project belongs to a different source file.')
+        if project.get('format')=='fw-skill-edits-v1' and (project.get('new_skills') or project.get('skill_texts')):
+            raise DataError('New skills and private text require the skill v2 project format.')
+        before=self.snapshot_edits()
+        try:
+            self.clear_edits()
+            if project['format']=='fw-skill-edits-v2':
+                additions=project.get('new_skills');texts=project.get('skill_texts')
+                if not isinstance(additions,list) or not isinstance(texts,dict):raise DataError('Invalid new-skill project data.')
+                for entry in additions:
+                    if not isinstance(entry,dict) or set(entry)!={'sid','values'} or not isinstance(entry['values'],dict) or set(entry['values'])!={str(f.offset) for f in self.fields}:
+                        raise DataError('New skills must include every supported field.')
+                    self.create_skill(entry['sid'],values={int(off):value for off,value in entry['values'].items()})
+                for key,data in texts.items():
+                    if key not in self.new_skills or not isinstance(data,dict) or set(data)!={'name','description','name_template','help_template','name_argument','help_arguments'}:
+                        raise DataError('Invalid private skill text.')
+                    if any(not isinstance(data[k],str) or any(c in data[k] for c in ('\0','\n','\r')) for k in ('name_template','help_template','name_argument')):
+                        raise DataError('Invalid skill text template.')
+                    if not isinstance(data['help_arguments'],list) or any(not isinstance(x,str) or not x or any(c in x for c in ('\0','\n','\r')) for x in data['help_arguments']):
+                        raise DataError('Invalid skill text arguments.')
+                    self.skill_texts[key]=deepcopy(data)
+                    self.set_skill_text(key,data['name'],data['description'])
+            for change in project['changes']:self.set(*self.edit_target(change['pid'],change['offset']),change['value'])
+        except Exception:self.restore_edits(before);raise
 
 
 class SkillP0(Skill):filename='Skill_P0.bin'
 class SkillP1(Skill):filename='Skill_P1.bin'
 SKILL_TABLES=(Skill,SkillP0,SkillP1)
+
+
+def validate_new_skill_ids(documents):
+    skills=[d for d in documents.values() if isinstance(d,Skill)]
+    for doc in skills:
+        for key in doc.new_skills:
+            if any(key in other.by_pid or key in other.labels for other in skills if other is not doc):
+                raise DataError('New skill ID exists in more than one loaded file: '+key)
 
 
 from item_creation import create_mixin as create_item_creation,expanded_raw as expand_item_raw
@@ -975,9 +1026,13 @@ def load_suite_project(documents, project):
             raise DataError('Project has no table data.')
     else:
         filename = {'fw-character-edits-v1':'Person.bin','fw-class-edits-v1':'Job.bin','fw-class-edits-v2':'Job.bin','fw-learning-edits-v1':'Growth.bin','fw-growth-edits-v1':'Growth.bin','fw-reliance-edits-v1':'Reliance.bin','fw-profile-edits-v1':'Profile.bin','fw-legion-edits-v1':'Legion.bin','fw-character-edits-v2':'Person.bin','fw-character-edits-v3':'Person.bin','fw-growth-edits-v2':'Growth.bin','fw-growth-edits-v3':'Growth.bin','fw-growth-edits-v4':'Growth.bin','fw-expanded-side-edits-v1':'Growth_P0.bin'}.get(project.get('format'))
-        if project.get('format')=='fw-skill-edits-v1':
+        if project.get('format') in ('fw-skill-edits-v1','fw-skill-edits-v2'):
             filename=project.get('source_file')
             if filename not in {kind.filename for kind in SKILL_TABLES}:raise DataError('Unsupported skill source file.')
+        if project.get('format')=='fw-message-edits-v1':
+            from text_data import valid_source
+            filename=project.get('source_file')
+            if not valid_source(filename):raise DataError('Unsupported message source file.')
         if project.get('format') in ('fw-item-edits-v1','fw-item-edits-v2','fw-item-edits-v3','fw-item-edits-v4'):
             filename=project.get('source_file')
             if filename not in {kind.filename for kind in ITEM_TABLES}:raise DataError('Unsupported item source file.')
@@ -1004,27 +1059,35 @@ def load_suite_project(documents, project):
             if name not in payload:doc.clear_edits()
         for name,content in payload.items():by_name[name].load_project(content)
         validate_new_item_ids(documents)
+        validate_new_skill_ids(documents)
     except Exception:
         for name,state in before.items():by_name[name].restore_edits(state)
         raise
 
 
-def export_suite(documents, sources, directory):
+def export_suite(documents, sources, directory, names_directory=None):
     from tutorial_data import validate_export
     from mount_data import MountPatch, GENERATED_PATHS, build_outputs, digest
     from battalion_data import BattalionPatch
+    from skill_messages import GENERATED_PATHS as SKILL_MESSAGE_PATHS,build_outputs as build_skill_messages
+    from text_data import MessageDocument,valid_source as valid_message_source
+    generated_paths=GENERATED_PATHS|SKILL_MESSAGE_PATHS
     validate_export(documents)
     validate_new_item_ids(documents)
+    validate_new_skill_ids(documents)
     directory = Path(directory)
     manifest = directory/'suite-edits.json'
-    owned = set();generated_owned={}
+    owned = set();generated_owned={};message_owned={}
     if manifest.exists():
         try:
             content=json.loads(manifest.read_text(encoding='utf8'))
             if content.get('format') not in ('fw-hacking-suite-project-v1','fw-hacking-suite-project-v2'):raise ValueError()
             owned=set(content['documents'])
             generated_owned=content.get('generated_outputs',{})
-            if not isinstance(generated_owned,dict) or set(generated_owned)-GENERATED_PATHS or any(not isinstance(v,str) or len(v)!=64 for v in generated_owned.values()):raise ValueError()
+            if not isinstance(generated_owned,dict) or set(generated_owned)-generated_paths or any(not isinstance(v,str) or len(v)!=64 for v in generated_owned.values()):raise ValueError()
+            message_owned=content.get('message_outputs',{})
+            if (not isinstance(message_owned,dict) or any(not isinstance(k,str) or not k.startswith('romfs/') or not valid_message_source(k[6:]) or not isinstance(v,str) or not re.fullmatch('[0-9a-f]{64}',v) for k,v in message_owned.items())
+                    or set(message_owned)&set(generated_owned)):raise ValueError()
         except (OSError,ValueError,KeyError,TypeError):
             raise DataError('The existing suite manifest is invalid. Choose a separate output folder.')
     elif (directory/'character-edits.json').is_file():
@@ -1032,42 +1095,56 @@ def export_suite(documents, sources, directory):
     if owned-{doc.filename for doc in documents.values()}:
         raise DataError('This mod contains sources that are not loaded. Open its suite project, load the required GameData/scripts, or choose a new output folder.')
     overlay=build_outputs(documents)
-    planned=[];generated_new={}
+    skill_messages,skill_message_source=build_skill_messages(documents,sources,names_directory)
+    overlay.update(skill_messages)
+    planned=[];generated_new={};message_new={}
     protected=[Path(source).resolve() for source in sources.values()]
     protected.extend(d.message_path.resolve() for d in documents.values() if isinstance(d,(MountPatch,BattalionPatch)))
+    if skill_message_source:protected.append(skill_message_source.resolve())
     # Reject edits to previously generated files before writing any outputs. A
     # disabled patch only removes files whose exact previous bytes we still own.
-    for name,sha in generated_owned.items():
+    for name,sha in {**generated_owned,**message_owned}.items():
         target=directory/name
         if not target.resolve().is_relative_to(directory.resolve()):raise DataError('Generated patch output escapes the mod folder.')
         if target.exists() and digest(target.read_bytes())!=sha:raise DataError('A generated patch file was edited outside CCK. Choose a separate mod folder: '+name)
     for module,doc in documents.items():
         from script_data import ScriptDocument, valid_source as valid_script_source
         if isinstance(doc,(MountPatch,BattalionPatch)):continue
-        if isinstance(doc,ScriptDocument):
+        if isinstance(doc,MessageDocument):
+            if not valid_message_source(doc.filename):raise DataError('Invalid message output path.')
+            if not doc.modified:continue
+            target=directory/'romfs'/doc.filename
+        elif isinstance(doc,ScriptDocument):
             if not valid_script_source(doc.filename):raise DataError('Invalid script output path.')
             target=directory/'romfs'/doc.filename
         else:target=directory/'romfs/GameData'/doc.filename
         if target.resolve() in protected:
             raise DataError('Choose a separate mod folder, not the original game folder.')
+        relative=target.relative_to(directory).as_posix()
+        if not target.resolve().is_relative_to(directory.resolve()):raise DataError('Output path escapes the mod folder.')
+        if isinstance(doc,MessageDocument):
+            if target.exists() and relative not in message_owned and relative not in generated_owned:raise DataError('Message output already exists and is not owned by this CCK export: '+doc.filename)
+            raw=doc.apply_to_generated(overlay.pop(relative)) if relative in overlay else doc.build()
+            message_new[relative]=digest(raw);planned.append((target,raw));continue
         if target.exists() and doc.filename not in owned:
             raise DataError(f'{doc.filename} already exists and is not owned by this editor export.')
         relative=target.relative_to(directory).as_posix()
         planned.append((target,overlay.pop(relative) if relative in overlay else doc.build()))
     for name,raw in overlay.items():
-        if name not in GENERATED_PATHS:raise DataError('Unsupported generated patch output.')
+        if name not in generated_paths:raise DataError('Unsupported generated patch output.')
         target=directory/name
         if not target.resolve().is_relative_to(directory.resolve()) or target.resolve() in protected:raise DataError('Choose a separate output folder, away from original sources.')
-        if target.exists() and name not in generated_owned:raise DataError('Generated output already exists and is not owned by this CCK export: '+name)
+        if target.exists() and name not in generated_owned and name not in message_owned:raise DataError('Generated output already exists and is not owned by this CCK export: '+name)
         planned.append((target,raw));generated_new[name]=digest(raw)
     # Validate and build every table before changing any output file.
     for target,raw in planned:
         atomic_write(target,raw)
-    for name in generated_owned.keys()-generated_new.keys():
+    for name in (generated_owned.keys()|message_owned.keys())-(generated_new.keys()|message_new.keys()):
         target=directory/name
         if target.exists():target.unlink()
     project=suite_project(documents)
     if generated_new:project['generated_outputs']=generated_new
+    if message_new:project['message_outputs']=message_new
     atomic_write(manifest,json.dumps(project,ensure_ascii=False,indent=2).encode('utf8'))
     return [target for target,_ in planned]
 
@@ -1171,11 +1248,11 @@ class RecentPaths:
         try:
             raw=json.loads(self.path.read_text(encoding='utf8'))
             if isinstance(raw,dict):
-                for key in ('last_data','last_names','last_export'):
+                for key in ('last_data','last_names','last_export','last_text','last_text_comparison'):
                     if isinstance(raw.get(key),str) and raw[key]:self.values[key]=raw[key]
                 project=raw.get('last_project')
                 if isinstance(project,dict) and all(isinstance(project.get(key),str) and project[key] for key in ('path','data')):
-                    self.values['last_project']={key:project[key] for key in ('path','data','names','module','skill_source','item_source','support_section','appearance_source','appearance_section','profile_section','facility_source','facility_section','shop_source','shop_section','deployment_source','expanded_source','expanded_section','event_source') if isinstance(project.get(key),str)}
+                    self.values['last_project']={key:project[key] for key in ('path','data','names','module','skill_source','item_source','support_section','appearance_source','appearance_section','profile_section','facility_source','facility_section','shop_source','shop_section','deployment_source','expanded_source','expanded_section','event_source','text_source','text_index') if isinstance(project.get(key),str)}
         except (OSError,ValueError):pass
 
     def update(self,**values):
@@ -1270,7 +1347,7 @@ def main():
             self.expanded_source=tk.StringVar(value='Growth.bin');self.expanded_section=tk.StringVar(value='exp_curve');self.expanded_clipboard=None
             self.event_source=tk.StringVar(value='Variable.bin');self.event_clipboard=None
             self.legion_clipboard=None
-            self.names = {}; self.catalog = {}; self.widgets = {}; self.suggestion_cache = {};self.live_item_names={};self.live_class_names={};self.live_character_names={}
+            self.names = {};self.base_names={}; self.catalog = {}; self.widgets = {}; self.suggestion_cache = {};self.live_item_names={};self.live_class_names={};self.live_character_names={};self.live_skill_names={}
             self.previews = {}; self.pending_previews = {}; self.preview_bindings = []
             from platform_support import config_directory
             self.glossary_path = config_directory() / 'translations.json'
@@ -1310,6 +1387,7 @@ def main():
             tools_menu = tk.Menu(menu, tearoff=False)
             tools_menu.add_command(label='Translation glossary…', command=self.glossary)
             tools_menu.add_command(label='Script editor…', command=lambda:__import__('script_ui').open_editor(self))
+            tools_menu.add_command(label='Text editor…', command=lambda:__import__('text_ui').open_editor(self))
             tools_menu.add_command(label='Forced tutorials…', command=lambda:__import__('tutorial_ui').open_editor(self))
             tools_menu.add_command(label='Buyable mounts…', command=lambda:__import__('mount_ui').open_editor(self))
             tools_menu.add_command(label='Buyable battalions…', command=lambda:__import__('battalion_ui').open_editor(self))
@@ -1461,6 +1539,9 @@ def main():
             self.project_path=Path(path).resolve()
             context={'path':str(self.project_path),'data':str(self.data_directory),
                      'names':str(self.names_directory) if self.names_directory else '', 'module':self.active_module,'skill_source':self.skill_source.get(),'item_source':self.item_source.get(),'support_section':self.support_section.get(),'appearance_source':self.appearance_source.get(),'appearance_section':self.appearance_section.get(),'profile_section':self.profile_section.get(),'facility_source':self.facility_source.get(),'facility_section':self.facility_section.get(),'shop_source':self.shop_source.get(),'shop_section':self.shop_section.get(),'deployment_source':self.deployment_source.get(),'expanded_source':self.expanded_source.get(),'expanded_section':self.expanded_section.get(),'event_source':self.event_source.get()}
+            text_window=getattr(self,'text_window',None)
+            if text_window and text_window.winfo_exists() and text_window.doc:
+                context.update(text_source=text_window.doc.filename,text_index=str(text_window.index))
             self.remember_paths(last_project=context)
 
         def open_last_project(self):
@@ -1472,10 +1553,18 @@ def main():
                 if not base.is_dir():raise DataError('The project data folder is unavailable: '+str(base)+'\nMount its drive or use Open data to select the folder again.')
                 project=json.loads(project_path.read_text(encoding='utf8'))
                 documents,sources=read_editable_tables(base)
-                if not documents:raise DataError('No editable source tables were found in '+str(base))
                 # Validate every project fingerprint before replacing the current workspace.
                 from script_data import load_with_scripts
                 load_with_scripts(documents,sources,base,project,load_suite_project)
+                from text_data import MessageDocument
+                if documents and all(isinstance(d,MessageDocument) for d in documents.values()):
+                    from text_ui import restore_workspace,open_editor
+                    if not restore_workspace(self,documents,sources,base):return False
+                    self.remember_project(project_path)
+                    open_editor(self,context.get('text_source',''),int(context.get('text_index','0')))
+                    self.remember_project(project_path)
+                    self.status.set('Reopened text project: '+str(project_path));return True
+                if not documents:raise DataError('No editable source tables were found in '+str(base))
                 if not self.open_data(base,prepared=(documents,sources)):return False
                 note=''
                 if context.get('names'):
@@ -1487,6 +1576,10 @@ def main():
                 if module not in self.documents and module not in ('AIDs','GLID progression','Skills','Items','Supports & Recruitment','Appearance rules','Profiles & Affiliations','Facilities & Rewards','Shop & Loot','Battle deployment','Legion','Progression & Difficulty','Events'):module=next(iter(self.documents))
                 self.switch_module(module,source_file=context.get('event_source') if module=='Events' else context.get('expanded_source') if module=='Progression & Difficulty' else context.get('deployment_source') if module=='Battle deployment' else context.get('shop_source') if module=='Shop & Loot' else context.get('facility_source') if module=='Facilities & Rewards' else context.get('appearance_source') if module=='Appearance rules' else context.get('item_source') if module=='Items' else context.get('skill_source'),section=context.get('expanded_section') if module=='Progression & Difficulty' else context.get('shop_section') if module=='Shop & Loot' else context.get('facility_section') if module=='Facilities & Rewards' else context.get('appearance_section') if module=='Appearance rules' else context.get('profile_section') if module=='Profiles & Affiliations' else context.get('support_section'))
                 self.saved_state=self.session_state();self.remember_project(project_path)
+                if context.get('text_source'):
+                    from text_ui import open_editor
+                    open_editor(self,context['text_source'],int(context.get('text_index','0')))
+                    self.remember_project(project_path)
                 self.status.set('Reopened '+str(project_path)+note)
                 return True
             except Exception as exc:self.error(exc);return False
@@ -1523,7 +1616,12 @@ def main():
                 result=self.translator.resolve(record.pid)
                 return result.text.removeprefix('Learning: ').removeprefix('Progression: ') if result.source!='Untranslated' else record.pid.removeprefix(self.doc.prefix)
             key = self.doc.value(record, self.doc.by_offset[0x20])
-            if self.names.get(key):return self.names[key]
+            if self.names.get(key):
+                label=self.names[key]
+                if isinstance(self.doc,Skill):
+                    argument=self.doc.value(record,self.doc.by_offset[0x28])
+                    label+=self.names.get(argument,'+' if argument=='MID_Plus' else '')
+                return label
             result=self.translator.resolve(record.pid)
             return result.text if result.source not in ('Untranslated','Identifier') else record.pid.removeprefix(self.doc.prefix)
 
@@ -1680,6 +1778,8 @@ def main():
             return [line.strip() for line in raw.splitlines() if line.strip()] if field.kind in LIST_TYPES else raw
 
         def apply(self, quiet=False):
+            text_window=getattr(self,'text_window',None)
+            if text_window and text_window.winfo_exists() and not text_window.apply():return False
             if not self.current:
                 return True
             record=self.learning_row if isinstance(self.doc,CollectionTable) else self.current
@@ -1697,10 +1797,12 @@ def main():
                 if self.live_item_names.get(record.pid)!=self.doc.value(record,self.doc.by_offset[0x20]):self.rebuild_translator()
             if isinstance(self.doc,Person) and record.pid in self.doc.new_characters:
                 if self.live_character_names.get(record.pid)!=self.doc.value(record,self.doc.by_offset[0x20]):self.rebuild_translator()
+            if isinstance(self.doc,Skill) and record.pid in self.doc.new_skills:
+                if self.live_skill_names.get(record.pid)!=self.doc.value(record,self.doc.by_offset[0x20]):self.rebuild_translator()
             if isinstance(self.doc,Job) and record.pid in self.doc.new_classes:
                 if self.live_class_names.get(record.pid)!=self.doc.value(record,self.doc.by_offset[0x20]):self.rebuild_translator()
-            if isinstance(self.doc,(Legion,Item,Job)) and self.tree.exists(str(record.index)):
-                self.tree.set(str(record.index),'serial',str(self.doc.value(record,self.doc.by_offset[0x31 if isinstance(self.doc,Job) else 0x48 if isinstance(self.doc,Item) else 0x30])))
+            if isinstance(self.doc,(Legion,Item,Job,Skill)) and self.tree.exists(str(record.index)):
+                self.tree.set(str(record.index),'serial',str(self.doc.value(record,self.doc.by_offset[0x31 if isinstance(self.doc,Job) else 0x48 if isinstance(self.doc,Item) else 0x68 if isinstance(self.doc,Skill) else 0x30])))
             if isinstance(self.doc,RelianceView) and self.doc.key=='matrix':
                 from supports_ui import refresh_matrix
                 refresh_matrix(self)
@@ -1740,6 +1842,10 @@ def main():
                 from script_ui import open_editor
                 source=source_file or self.documents[name].filename
                 editor=open_editor(self,source.removeprefix('Script/'))
+                if not editor or not editor.doc or editor.doc.filename!=source:return False
+                if record_id and record_id.startswith('SCRIPT_USE_'):
+                    fi,ii=map(int,record_id.removeprefix('SCRIPT_USE_').split('_'))
+                    return editor.open_instruction(fi,ii)
                 if editor and record_id and record_id.startswith('SCRIPT_STRING_'):
                     editor.tabs.select(1);editor.constant_search.set('')
                     if editor.constant_tree.exists(record_id.removeprefix('SCRIPT_STRING_')):
@@ -1931,6 +2037,8 @@ def main():
             if base is None:self.error('No supported tables were found. Select GameData containing Person.bin, Job.bin, Growth.bin, Reliance.bin, Profile.bin, Skill*.bin, Item*.bin, AssetTable*.bin, Facility.bin, Reward*.bin, Legion.bin, Growth_P0.bin or Dispos/*.bin.');return
             try:
                 documents,sources=prepared if prepared is not None else read_editable_tables(base)
+                text_window=getattr(self,'text_window',None)
+                if text_window and text_window.winfo_exists():text_window.destroy()
                 self.clear_previews();self.widgets={};self.current=None
                 self.documents=documents;self.sources=sources;self.doc=None
                 self.data_directory=base.resolve();self.current_aid=None;self.current_aid_source=None
@@ -1943,7 +2051,7 @@ def main():
                 self.skill_index=SkillIndex.load(base,Binary)
                 from item_index import ItemIndex
                 self.item_index=ItemIndex.load(base,Binary)
-                self.names={};self.suggestion_cache={};self.catalog={}
+                self.names={};self.base_names={};self.suggestion_cache={};self.catalog={}
                 self.translation_status.set('English names not loaded · click English names…')
                 for filename in ('Person','Job','Skill','Skill_P0','Skill_P1','Item','Item_P0','Item_P1','Growth','Profile','Reliance','AssetTable','AssetTable_P0','AssetTable_P1','Facility','Reward','Reward_P0','Reward_P1','Legion','Growth_P0'):
                     p=base/(filename+'.bin')
@@ -1997,6 +2105,7 @@ def main():
                 if p.is_file(): loaded.update(messages(p.read_bytes()))
             if not loaded: raise DataError('No supported message files found. Choose USen containing Person, Item, System_Facility or other supported tables.')
             self.names = loaded
+            self.base_names=dict(loaded)
             self.names_directory=directory.resolve()
             self.remember_paths(last_names=str(self.names_directory))
             if self.project_path:self.remember_project(self.project_path)
@@ -2025,7 +2134,7 @@ def main():
             count = 0
             records=self.doc.collections if isinstance(self.doc,CollectionTable) else self.doc.records
             for record in records:
-                serial=record.index if isinstance(self.doc,(RelianceView,AppearanceView,ProfileView,FacilityView)) else len(self.doc.rows_by_table[record.pid]) if isinstance(self.doc,CollectionTable) else self.doc.value(record,self.doc.by_offset[0x30]) if isinstance(self.doc,Legion) else self.doc.value(record,self.doc.by_offset[0x48]) if isinstance(self.doc,Item) else self.doc.value(record,self.doc.by_offset[0x31]) if isinstance(self.doc,Job) else self.doc.original(record,self.doc.by_offset[0x68 if isinstance(self.doc,Skill) else 0x30])
+                serial=record.index if isinstance(self.doc,(RelianceView,AppearanceView,ProfileView,FacilityView)) else len(self.doc.rows_by_table[record.pid]) if isinstance(self.doc,CollectionTable) else self.doc.value(record,self.doc.by_offset[0x30]) if isinstance(self.doc,Legion) else self.doc.value(record,self.doc.by_offset[0x48]) if isinstance(self.doc,Item) else self.doc.value(record,self.doc.by_offset[0x31]) if isinstance(self.doc,Job) else self.doc.value(record,self.doc.by_offset[0x68]) if isinstance(self.doc,Skill) else self.doc.original(record,self.doc.by_offset[0x30])
                 if isinstance(self.doc,Person) and not self.variants.get() and not serial and record.pid not in self.doc.new_characters:continue
                 if isinstance(self.doc,FacilityView) and self.facility_group_index>=0 and self.doc.locations[record.pid][0]!=self.facility_group_index:continue
                 name = self.display(record)
@@ -2088,13 +2197,18 @@ def main():
             self.show(record)
 
         def rebuild_translator(self):
+            from skill_messages import custom_names
+            from text_data import edited_names
+            self.names={**self.base_names,**edited_names(self.documents),**custom_names(self.documents)}
             self.live_item_names={key:doc.value(doc.by_pid[key],doc.by_offset[0x20])
                                   for doc in self.documents.values() if isinstance(doc,Item) for key in doc.new_items}
             self.live_class_names={key:doc.value(doc.by_pid[key],doc.by_offset[0x20])
                                    for doc in self.documents.values() if isinstance(doc,Job) for key in doc.new_classes}
             self.live_character_names={key:doc.value(doc.by_pid[key],doc.by_offset[0x20])
                                        for doc in self.documents.values() if isinstance(doc,Person) for key in doc.new_characters}
-            self.translator = Translator(self.names, {**self.catalog,**self.live_item_names,**self.live_class_names,**self.live_character_names}, self.custom_translations)
+            self.live_skill_names={key:doc.value(doc.by_pid[key],doc.by_offset[0x20])
+                                   for doc in self.documents.values() if isinstance(doc,Skill) for key in doc.new_skills}
+            self.translator = Translator(self.names, {**self.catalog,**self.live_item_names,**self.live_class_names,**self.live_character_names,**self.live_skill_names}, self.custom_translations)
             for offset in list(self.previews):
                 self.update_preview(offset)
             if self.active_module=='AIDs' and self.current_aid and self.asset_index:
@@ -2683,6 +2797,8 @@ def main():
             if not self.current:return
             pid=self.current.pid
             if isinstance(self.doc,CollectionTable):self.doc.reset_table(pid)
+            elif isinstance(self.doc,Skill):
+                self.doc.reset_skill(pid);self.suggestion_cache.clear();self.rebuild_translator()
             else:self.doc.changes={key:value for key,value in self.doc.changes.items() if key[0]!=pid}
             self.show(self.current);self.filter();self.status.set('Entry restored to source values.')
 
@@ -2700,23 +2816,29 @@ def main():
             except Exception as exc:self.error(exc)
 
         def load_project(self):
-            if not self.documents:self.error('Open the original editable game tables first.');return
+            text_window=getattr(self,'text_window',None)
+            if not self.documents and not (text_window and text_window.winfo_exists()):self.error('Open original game tables or Tools → Text editor first.');return
             path=filedialog.askopenfilename(title='Open edit project',initialdir=self.preferences.initial_dir('last_project'),filetypes=[('Edit project','*.json')],parent=self)
             if not path:return
             try:
                 if not self.apply(True):return
                 if any(doc.modified for doc in self.documents.values()) and not messagebox.askyesno('Open project','Replace current edits with this project?',parent=self):return
                 from script_data import load_with_scripts
-                load_with_scripts(self.documents,self.sources,self.data_directory,json.loads(Path(path).read_text(encoding='utf8')),load_suite_project)
+                base=self.data_directory or (text_window.doc.source_path.parent if text_window and text_window.doc else Path(path).parent)
+                load_with_scripts(self.documents,self.sources,base,json.loads(Path(path).read_text(encoding='utf8')),load_suite_project)
+                self.data_directory=Path(base)
                 self.suggestion_cache.clear()
                 self.saved_state = self.session_state()
                 self.remember_project(path)
+                self.rebuild_translator()
                 if self.current:
                     if isinstance(self.doc,Learning):self.current=self.doc.tables_by_id.get(self.current.pid,self.doc.collections[0])
-                    if isinstance(self.doc,(Item,Job,Person)):self.current=self.doc.by_pid.get(self.current.pid,self.doc.records[0])
+                    if isinstance(self.doc,(Item,Job,Person,Skill)):self.current=self.doc.by_pid.get(self.current.pid,self.doc.records[0])
                     self.show(self.current)
-                self.rebuild_translator()
-                self.filter();self.status.set('Project loaded · '+str(sum(len(doc.changes) for doc in self.documents.values()))+' changed fields · '+str(sum(getattr(doc,'added_count',0) for doc in self.documents.values()))+' added entries.')
+                added=sum(getattr(doc,name,0) for doc in self.documents.values() for name in ('added_count','added_list_count','added_item_count','added_class_count','added_character_count','added_skill_count'))
+                self.filter();self.status.set('Project loaded · '+str(sum(len(doc.changes) for doc in self.documents.values()))+' changed fields · '+str(added)+' added entries.')
+                text_window=getattr(self,'text_window',None)
+                if text_window and text_window.winfo_exists():text_window.refresh_workspace()
             except Exception as exc:self.error(exc)
 
         def export(self):
@@ -2724,7 +2846,7 @@ def main():
             directory=filedialog.askdirectory(title='Choose a separate mod folder for the loaded tables',initialdir=self.preferences.initial_dir('last_export'),parent=self)
             if not directory:return
             try:
-                targets=export_suite(self.documents,self.sources,directory)
+                targets=export_suite(self.documents,self.sources,directory,self.names_directory)
                 self.remember_paths(last_export=str(Path(directory).resolve()))
                 self.saved_state = self.session_state()
                 self.filter();self.status.set('Exported '+', '.join(t.name for t in targets))
@@ -2732,7 +2854,9 @@ def main():
             except Exception as exc:self.error(exc)
 
         def close(self):
-            try:dirty=bool(self.documents and (self.session_state() != self.saved_state or self.dirty_widgets()))
+            try:
+                text_window=getattr(self,'text_window',None)
+                dirty=bool(self.documents and (self.session_state() != self.saved_state or self.dirty_widgets())) or bool(text_window and text_window.winfo_exists() and text_window.dirty())
             except Exception:dirty=True
             if dirty and not messagebox.askyesno('Close editor','Close this session? Save a project first if you want to keep your edits.',parent=self):return
             self.destroy()

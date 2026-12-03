@@ -22,6 +22,8 @@ def self_test(report):
     import profile_ui, profile_data
     import aid_ui, appearance_ui, item_ui, learning_ui, progression_ui, skill_ui, supports_ui
     import class_ui, class_creation, class_index, record_expansion
+    import skill_creation, skill_variant_ui, skill_messages
+    import text_data, text_ui
     import person_ui, person_creation, person_index
     import event_ui, event_data, script_inspector, script_ui, script_data, script_bytecode, script_opcodes
     import tutorial_ui, tutorial_data, tutorial_catalog

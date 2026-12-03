@@ -9,3 +9,5 @@ Not every raw identifier, enum or Japanese string has a verified translation. An
 This feature does not modify the game's localization/message files. Changing a name/help key changes a reference; creating a new item or character does not generate translated text. Glossary preferences stay local to the application configuration and are separate from the exported mod.
 
 [Guide home](Home.md)
+
+To change actual localized game text, use **Tools → Text editor…**. See [Text editor](Text-editor.md) for dialogue, name and description editing, protected controls and comparison languages.

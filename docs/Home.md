@@ -2,7 +2,7 @@
 
 **Credna's Creation Kit contains no game files and cannot run or emulate games. It edits files you provide.**
 
-Start with [Getting started](Getting-started.md), then read [Projects and export](Projects-and-export.md). The application release is **1.00**; the supported game-data format is also **1.00**.
+Start with [Getting started](Getting-started.md), then read [Projects and export](Projects-and-export.md). The supported game-data format is **1.00**.
 
 ## Modules
 
@@ -24,6 +24,8 @@ Start with [Getting started](Getting-started.md), then read [Projects and export
 | [Legion](Legion.md) | Legion definitions, stored stats and connected entries |
 | [Progression & Difficulty](Progression-and-difficulty.md) | Additional progression and difficulty values |
 | [Events](Events.md) | Stored event conditions, arguments, flags and schedules |
+
+[Text editor](Text-editor.md) is available through **Tools → Text editor…** for message-bank editing and language comparison.
 
 [Compiled scripts](Scripts.md) is available through **Tools → Script editor…**. See [Translations](Translations.md) for English previews and the local glossary, and [Maintainers](Maintainers.md) for build and release instructions.
 

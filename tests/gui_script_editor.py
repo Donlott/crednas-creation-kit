@@ -33,6 +33,18 @@ with tempfile.TemporaryDirectory() as temp:
     window.uses_tree.selection_set(window.uses_tree.get_children()[0]);window.open_use();app.update()
     assert window.tabs.index('current')==0 and window.ii is not None
     window.open_constant_use();assert window.tabs.index('current')==1 and window.ci==0
+    # Edit only one use of the shared constant; other callers keep the shared value.
+    window.uses_tree.selection_set(window.uses_tree.get_children()[0]);window.open_use();private_use=(window.fi,window.ii)
+    assert window.restore_button.cget('text')=='Use shared constant'
+    window.value.set('AID_Script_Private_Test');app.update();assert 'AID_Script_Private_Test' in window.translation.get()
+    assert window.commit() and doc.string_uses[private_use]=='AID_Script_Private_Test'
+    assert doc.strings[0]=='PID_Script_Editor_Test'
+    assert 'private string: AID_Script_Private_Test' in window.code_tree.item(str(window.ii),'values')[-1]
+    window.open_constant_use();assert window.tabs.index('current')==0
+    window.restore();assert private_use not in doc.string_uses and window.value.get()=='PID_Script_Editor_Test'
+    window.value.set('AID_Script_Private_Test');assert window.commit()
+    private_preview=Path(os.environ.get('FW_PREVIEW_DIR',temp));private_preview.mkdir(parents=True,exist_ok=True)
+    app.update();subprocess.run(['import','-display',os.environ['DISPLAY'],'-window',str(window.winfo_id()),str(private_preview/'private-string.png')],check=True)
     window.tabs.select(0)
     # Edit actual numeric code, interpreting the same bits as float then integer.
     found=next((fi,ii,ins) for fi,f in enumerate(doc.module.functions) for ii,ins in enumerate(f.instructions) if ins.name in LITERALS)
@@ -66,6 +78,9 @@ with tempfile.TemporaryDirectory() as temp:
     window.close();key=next(k for k,d in app.documents.items() if d is doc)
     assert app.switch_module(key,'SCRIPT_STRING_0',source_file=doc.filename)
     window=app.script_window;assert window.ci==0 and window.tabs.index('current')==1;window.close()
+    assert app.switch_module(key,'SCRIPT_USE_'+str(private_use[0])+'_'+str(private_use[1]),source_file=doc.filename)
+    window=app.script_window;assert window.pending==('instruction',*private_use)
+    assert window.value.get()=='AID_Script_Private_Test';window.close()
     assert app.open_last_project();loaded=next(d for d in app.documents.values() if isinstance(d,ScriptDocument) and d.filename==doc.filename);assert loaded.snapshot_edits()==doc.snapshot_edits()
     window=open_editor(app,'cmdbtl/BD12_04.bin.zst');window.tabs.select(0)
     fi=next(i for i,f in enumerate(window.doc.module.functions) if f.signature.name and len(f.instructions)>20)

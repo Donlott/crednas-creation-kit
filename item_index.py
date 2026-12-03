@@ -16,7 +16,7 @@ def iid_tokens(text):return tuple((m['iid'],bool(m['negative'])) for m in IID_PA
 
 def reference_ids(app,prefix):
     values={key for key in app.catalog if key.startswith(prefix)}
-    if prefix in ('IID_','JID_','PID_'):
+    if prefix in ('IID_','JID_','PID_','SID_'):
         for doc in app.documents.values():
             if doc.prefix==prefix:values.update(doc.by_pid)
     return values

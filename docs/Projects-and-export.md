@@ -14,9 +14,11 @@ Keep the source data, project and mod output separate. A project is the editable
 
 The experimental [Buyable mounts](Buyable-mounts.md) option also remembers its executable/message sources and generates an ExeFS patch. Disabling it and re-exporting removes only its fingerprint-matched generated outputs; external changes to those outputs are refused.
 
+The [Text editor](Text-editor.md) shares these projects and exports. It can also save text-only projects. Matching original message banks are reopened from their remembered paths; only edited banks are exported.
+
 ## New records and references
 
-Creation controls are available for characters, classes, items and learning lists/entries. Other modules edit their existing supported records. Original identities and slots stay fixed.
+Creation controls are available for characters, classes, items, skills and learning lists/entries. Other modules edit their existing supported records. New skills can also carry private English text; see [Skills](Skills.md) for message-bank requirements. Original identities and slots stay fixed.
 
 Removal controls apply to supported newly created records. Explicit references in loaded data can block removal. Indirect references and unopened scripts may not be detected, so reference checks do not establish complete integration.
 

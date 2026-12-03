@@ -20,6 +20,7 @@
 - [Legion](Legion.md)
 - [Progression & Difficulty](Progression-and-difficulty.md)
 - [Events](Events.md)
+- [Text editor](Text-editor.md)
 - [Compiled scripts](Scripts.md)
 - [Translations](Translations.md)
 - [Maintainers](Maintainers.md)

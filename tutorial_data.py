@@ -164,6 +164,7 @@ def checked_functions(doc,filename,sha,labels):
         if len(matches)!=1:raise TutorialError('The reviewed entry function is missing or ambiguous: '+label)
         fi=matches[0];function=doc.module.functions[fi]
         if any(key[0]==fi for key in doc.instructions):raise TutorialError('Custom instruction edits overlap the reviewed function.')
+        if any(key[0]==fi for key in doc.string_uses):raise TutorialError('Private string edits overlap the reviewed function.')
         constants={i.arguments[0]>>1 for i in function.instructions if i.name in ('PGA','PshGPtr') and not i.arguments[0]&1}
         if constants&doc.strings.keys():raise TutorialError('Custom string edits overlap the reviewed function.')
         found.append(fi)

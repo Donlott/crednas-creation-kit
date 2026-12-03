@@ -227,17 +227,21 @@ def show_skill(app,record):
     for tab in app.notebook.tabs():app.nametowidget(tab).destroy()
     app.heading.set(app.display(record))
     definitions=[doc.filename for doc in app.documents.values() if doc.prefix=='SID_' and record.pid in doc.by_pid]
-    app.details.set(f'{record.pid} · {app.doc.filename} · ID fixed'+(' · also in '+', '.join(f for f in definitions if f!=app.doc.filename) if len(definitions)>1 else ''))
+    app.details.set(f'{record.pid} · {app.doc.filename} · '+('new skill' if record.pid in app.doc.new_skills else 'original skill')+(' · also in '+', '.join(f for f in definitions if f!=app.doc.filename) if len(definitions)>1 else ''))
     groups={title:[] for title in ('Overview','Effects','Conditions','Stats','Links','Presentation')}
     for f in app.doc.fields:groups[tab_for(f)].append(f)
     for title,fields in groups.items():
         frame=ttk.Frame(app.notebook);app.notebook.add(frame,text=title)
         if title=='Stats':stats(app,frame,record);continue
         body,bind=scroll_body(frame)
+        first=0
+        if title=='Overview':
+            from skill_variant_ui import tools
+            tools(app,body,record);first=1
         tip='Codes and bitmasks remain raw numbers. Hover a field to inspect its original name, type and offset.'
         if title=='Conditions':tip='Grouped skill references: one JSON list per line, or use the group editor. Boolean group semantics remain unverified.'
-        ttk.Label(body,text=tip,style='Hint.TLabel',wraplength=740).grid(row=0,column=0,columnspan=4,sticky='w',pady=(0,7))
-        for i,original in enumerate(fields,1):
+        ttk.Label(body,text=tip,style='Hint.TLabel',wraplength=740).grid(row=first,column=0,columnspan=4,sticky='w',pady=(0,7))
+        for i,original in enumerate(fields,first+1):
             f=display_field(original)
             if f.kind in ('s16[]','u8[]'):numeric_list(app,body,i,f,record)
             elif f.kind in ('float','u8','s8','u16','s16','b16','b32','u32','s32','bool','b8'):app.numeric_row(body,i,f,record)

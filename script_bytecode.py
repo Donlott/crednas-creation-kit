@@ -21,6 +21,7 @@ INVERSE = {'JZ':'JNZ', 'JNZ':'JZ', 'JS':'JNS', 'JNS':'JS', 'JP':'JNP',
 LITERALS = {'PshC4':32, 'PshC8':64, 'SetV4':32, 'SetV8':64}
 JUMPS = set(INVERSE) | {'JMP'}
 CALLS = {'CALL', 'CALLSYS', 'CALLINTF', 'Thiscall1', 'CALLBND'}
+STRING_REFERENCES = {'PGA', 'PshGPtr'}
 
 
 class ScriptError(ValueError):
@@ -337,6 +338,7 @@ class Module:
         return tuple((index,sig.label) for index,sig in enumerate(table) if old and sig and sig.shape==old.shape)
 
     def editable(self,ins):
+        if ins.name in STRING_REFERENCES and not ins.arguments[0]&1:return 'string_use'
         if ins.name in LITERALS:return 'literal'
         if ins.name in INVERSE:return 'condition'
         if ins.name in CALLS and self.call_options(ins):return 'call'
@@ -354,9 +356,30 @@ class Module:
         if old.name in CALLS and opcode==old.opcode and len(args)==1 and args[0] in dict(self.call_options(old)):return
         raise ScriptError('Unsupported change. Edit literal values, invert a conditional branch, or select an existing call with an identical signature. Instruction count, stack slots and branch destinations stay fixed.')
 
-    def rebuild(self,strings,instructions,*,reviewed_programs=None,extra_constants=()):
+    def rebuild(self,strings,instructions,*,reviewed_programs=None,extra_constants=(),string_uses=None):
         """Reindex parsed tokens and source-guarded reviewed programs; preserve other content."""
         replacements=[];cache={};programs=reviewed_programs or {}
+        instructions=dict(instructions);private_uses=string_uses if string_uses is not None else {}
+        if not isinstance(private_uses,dict) or not isinstance(extra_constants,(list,tuple)):
+            raise ScriptError('Invalid private string edits.')
+        added=list(extra_constants);private_keys=set()
+        for key,value in private_uses.items():
+            if (not isinstance(key,tuple) or len(key)!=2 or any(type(i) is not int for i in key)
+                    or not 0<=key[0]<len(self.functions) or not 0<=key[1]<len(self.functions[key[0]].instructions)):
+                raise ScriptError('Unknown instruction for a private string edit.')
+            old=self.functions[key[0]].instructions[key[1]]
+            if old.name not in STRING_REFERENCES or old.arguments[0]&1:
+                raise ScriptError('Only an existing string-constant reference can receive a private string.')
+            if key in instructions or key[0] in programs:
+                raise ScriptError('Private string edits overlap other instruction or reviewed program edits.')
+        for key,value in sorted(private_uses.items()):
+            old=self.functions[key[0]].instructions[key[1]]
+            instructions[key]=(old.opcode,((len(self.constants)+len(added))*2,))
+            private_keys.add(key);added.append(value)
+        if len(self.constants)+len(added)>MAX_COUNT:raise ScriptError('Too many string constants.')
+        if any(not isinstance(v,str) or '\0' in v or len(v.encode('utf8'))*2>MAX_COUNT for v in added):
+            raise ScriptError('New string constants must be supported UTF-8 text without NUL characters.')
+        extra_constants=tuple(added)
         spans=[];metadata_tokens=[];storage={}
         def serialize_string(value):
             data=value.encode('utf8')
@@ -408,7 +431,8 @@ class Module:
             replacements.append((start,end,encoded(len(self.constants)+len(extra_constants))))
             replacements.append((at,at,lambda:b''.join(serialize_string(value) for value in extra_constants)))
         for (fi,ii),(opcode,args) in instructions.items():
-            old=self.functions[fi].instructions[ii];self.validate_instruction(old,opcode,args)
+            old=self.functions[fi].instructions[ii]
+            if (fi,ii) not in private_keys:self.validate_instruction(old,opcode,args)
             replacements.append((old.start,old.end,bytes([opcode])+b''.join(encoded(x) for x in args)))
         data=bytearray();at=0
         for start,end,value in sorted(replacements):
@@ -423,6 +447,8 @@ class Module:
         if extra_constants:token_events.append((self.constants_span[2],0,extra_constants))
         expected=[value for _,_,values in sorted(token_events) for value in values]
         if [t.text for t in rebuilt.string_tokens]!=expected:raise ScriptError('String cache round-trip mismatch.')
+        if [t.text for t in rebuilt.constants]!=[strings.get(i,t.text) for i,t in enumerate(self.constants)]+list(extra_constants):
+            raise ScriptError('Runtime constant round-trip mismatch.')
         if len(rebuilt.functions)!=len(self.functions):raise ScriptError('Function count changed.')
         for fi,(old,new) in enumerate(zip(self.functions,rebuilt.functions)):
             program=programs.get(fi)

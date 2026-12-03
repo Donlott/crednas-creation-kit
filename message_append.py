@@ -1,4 +1,4 @@
-"""Append own UTF-8 item messages without changing existing message indexes."""
+"""Append custom UTF-8 messages without changing existing message indexes."""
 import struct
 from fw_editor import DataError, decompress
 from script_data import compress
@@ -6,7 +6,7 @@ from script_data import compress
 
 def sections(raw):
     if len(raw)<32 or raw[:10]!=b'MsgStdBn\xff\xfe' or raw[12:14]!=b'\0\3':
-        raise DataError('Buyable mounts needs a supported little-endian UTF-8 Item message bank.')
+        raise DataError('A supported little-endian UTF-8 message bank is required.')
     if struct.unpack_from('<I',raw,18)[0]!=len(raw):raise DataError('Message file size does not match its header.')
     result=[];at=32;seen=set()
     for _ in range(struct.unpack_from('<H',raw,14)[0]):
@@ -38,10 +38,10 @@ def labels(payload,count):
     return result
 
 
-def append_messages(source, additions):
+def append_messages(source, additions, *, allow_multiline=False):
     """additions: (new label, own text, existing metadata-template label)."""
     raw=decompress(source);parts=sections(raw);data={n:v for n,h,v,p in parts}
-    if set(data)!={b'LBL1',b'ATO1',b'ATR1',b'TSY1',b'TXT2',b'AOCM'}:raise DataError('Unsupported Item message sections.')
+    if set(data)!={b'LBL1',b'ATO1',b'ATR1',b'TSY1',b'TXT2',b'AOCM'}:raise DataError('Unsupported message sections.')
     txt=data[b'TXT2']
     if len(txt)<4:raise DataError('Missing message text count.')
     count=struct.unpack_from('<I',txt)[0];amount=len(additions)
@@ -54,7 +54,7 @@ def append_messages(source, additions):
     for name,text,template in additions:
         encoded=name.encode('ascii')
         if not encoded or len(encoded)>255 or name in by_name:raise DataError('Generated message label already exists or is invalid.')
-        if not isinstance(text,str) or any(ord(c)<32 for c in text):raise DataError('Generated text must be plain single-line text.')
+        if not isinstance(text,str) or any(ord(c)<32 and not (allow_multiline and c=='\n') for c in text):raise DataError('Generated text must be plain text without control codes.')
         if template not in by_name:raise DataError('Missing message metadata template: '+template)
         index=count+len(new_text);templates.append(by_name[template]);by_name[name]=index;new_text.append(text.encode('utf8')+b'\0')
         hash_value=0
@@ -80,7 +80,7 @@ def append_messages(source, additions):
     # string pointer. Refuse other schemas instead of guessing their relocations.
     fields=sorted(v for v in struct.unpack(f'<{len(ato)//4}I',ato) if v!=0xffffffff)
     if n!=count or stride!=74 or fields!=[0,4,8,12,16,20,24,28,32,36,40,44,45,49,53,54,55,59,60,61,65,69,70] or end>len(atr):
-        raise DataError('Unsupported Item message attribute schema.')
+        raise DataError('Unsupported message attribute schema.')
     pointers=[off for off,next_off in zip(fields,fields[1:]+[stride]) if next_off-off==4]
     records=bytearray(atr[8:end])+b''.join(atr[8+i*stride:8+(i+1)*stride] for i in templates)
     for i in range(count+amount):
