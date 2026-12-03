@@ -108,9 +108,9 @@ class MessageProjectTests(unittest.TestCase):
             source.write_bytes(compress(fixture()));source.with_suffix('').write_bytes(fixture())
             japanese=root/'romfs/Msg/JPja/Test.msbt';japanese.parent.mkdir();japanese.write_bytes(fixture(True))
             for path in (root,root/'romfs/Msg',source.parent,source):
-                results=discover(path);self.assertIn((source,'Msg/USen/Test.msbt.zst'),results)
-                self.assertNotIn((source.with_suffix(''),'Msg/USen/Test.msbt.zst'),results)
-            self.assertIn((japanese,'Msg/JPja/Test.msbt.zst'),discover(root))
+                results=discover(path);self.assertIn((source.resolve(),'Msg/USen/Test.msbt.zst'),results)
+                self.assertNotIn((source.with_suffix('').resolve(),'Msg/USen/Test.msbt.zst'),results)
+            self.assertIn((japanese.resolve(),'Msg/JPja/Test.msbt.zst'),discover(root))
         for filename in ['Msg/USen/../secret.msbt.zst','Msg/USen//a.msbt.zst','Msg\\USen\\x.msbt.zst','/Msg/USen/x.msbt.zst','Msg/USen/C:x.msbt.zst','Msg/bad/x.msbt.zst','Msg/USen/bad\0.msbt.zst','Msg/USen/bad\n.msbt.zst']:
             self.assertFalse(valid_source(filename))
             with self.assertRaises(DataError):MessageDocument(fixture(),filename)
@@ -148,7 +148,7 @@ class MessageProjectTests(unittest.TestCase):
             alternate=root/'alternate/Test.msbt.zst';alternate.parent.mkdir();alternate.write_bytes(compress(MessageBank(fixture()).build({1:'Other source'})))
             d=MessageDocument(alternate.read_bytes(),'Msg/USen/Test.msbt.zst',alternate);d.set_text(1,'An edit')
             docs={};load_with_scripts(docs,{},base,d.project())
-            copy=next(iter(docs.values()));self.assertEqual(copy.source_path,alternate);self.assertEqual(copy.changes,d.changes)
+            copy=next(iter(docs.values()));self.assertEqual(copy.source_path,alternate.resolve());self.assertEqual(copy.changes,d.changes)
 
 
 class MessageExportTests(unittest.TestCase):
