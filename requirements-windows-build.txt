@@ -1,5 +1,6 @@
 PyInstaller==6.16.0
 zstandard==0.25.0
+texture2ddecoder==1.0.6
 altgraph==0.17.5
 packaging==26.3
 pefile==2023.2.7

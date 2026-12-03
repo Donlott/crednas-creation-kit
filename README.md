@@ -2,7 +2,7 @@
 
 **This program cannot run or emulate games. It only edits files that you provide.**
 
-# Credna's Creation Kit 1.05
+# Credna's Creation Kit 1.06
 
 A Windows and Linux file editor for **Fortune's Weave**, supporting game version **1.00**.
 
@@ -12,6 +12,7 @@ A Windows and Linux file editor for **Fortune's Weave**, supporting game version
 - Create or duplicate characters, classes, items, skills and learning lists; expand supported learning entries.
 - Create skill variants with private English text and shortcuts for passive upgrades, damage taken, Hit and weapon conditions.
 - Read live explanations of known skill effects, activation checks and stat modifiers; follow linked components and distinguish inferred meanings from unknown fields.
+- Preview referenced 3D models, static portraits and voice clips from your own local assets through the AID browser.
 - Browse appearance IDs and edit appearance rules, profiles and affiliations.
 - Edit supports, recruitment, Wings of Salvation percentages, facilities, rewards, shops and loot.
 - Add or duplicate inventory entries in existing shops, including newly created items.
@@ -47,6 +48,8 @@ From the extracted application folder:
 ```sh
 bash install.sh
 ```
+
+For textured models and portrait previews, use `bash install.sh --with-previews` instead. See the [asset preview guide](docs/Asset-previews.md) for setup and controls.
 
 You can also start it with `python3 fw_editor.py`.
 

@@ -12,6 +12,11 @@ from platform_support import config_directory
 
 def self_test(report):
     """Check frozen imports, native decompression and the actual startup window."""
+    try:
+        import texture2ddecoder
+        texture_decoder = callable(texture2ddecoder.decode_bc7) and callable(texture2ddecoder.decode_astc)
+    except ImportError:
+        texture_decoder = False
     import tkinter as tk
     import fw_editor as fw
     import expanded_ui, expanded_data
@@ -30,6 +35,8 @@ def self_test(report):
     import mount_ui, mount_data, mount_native, mount_skills, mount_catalog, message_append
     import battalion_ui, battalion_data, battalion_native
     import asset_index, appearance_data, item_index, skill_index, reliance_data, localization
+    import aid_preview_ui, aid_media, media_binary, model_preview, texture_preview
+    import portrait_preview, audio_preview, visual_viewer
     frame = bytes.fromhex('28b52ffd202a510100437265646e612773204372656174696f6e204b69743a20456e676c697368202f20e697a5e69cace8aa9e')
     assert fw.decompress(frame) == (APP_NAME+': English / 日本語').encode('utf8')
     result = {'app_name':APP_NAME, 'version': fw.VERSION, 'platform': sys.platform,
@@ -44,7 +51,7 @@ def self_test(report):
                 assert app.title() == f'{APP_NAME} {fw.VERSION}'
                 modules = list(app.module_choice.cget('values'))
                 assert len(modules) == 16 and 'Shop & Loot' in modules and 'Battle deployment' in modules and 'Legion' in modules and 'Progression & Difficulty' in modules
-                result.update(tk=app.tk.call('info', 'patchlevel'), modules=modules)
+                result.update(tk=app.tk.call('info', 'patchlevel'), modules=modules, texture_decoder=texture_decoder)
             finally:
                 app.destroy()
         try:

@@ -1,4 +1,4 @@
-CREDNA'S CREATION KIT 1.05 — WINDOWS x64
+CREDNA'S CREATION KIT 1.06 — WINDOWS x64
 
 NO GAME FILES ARE INCLUDED. This program cannot run or emulate games.
 It only edits files that you provide.
@@ -15,6 +15,10 @@ or separate Python installation is needed. Do not run the EXE inside the ZIP.
 Read README.md for features and docs/Home.md for the user guide. The guide
 covers modules, creation controls, references, compiled-script limits and export.
 The application does not generate missing game content or test mods in-game.
+
+For asset previews, choose AIDs > Visual preview, locate your extracted romfs
+assets, then open the visual viewer. It uses your local browser; the texture
+decoder is included. See docs/Asset-previews.md for controls and limitations.
 
 Settings/glossary/recent paths remain in the existing application configuration
 location. Existing projects remain compatible with their original matching data.

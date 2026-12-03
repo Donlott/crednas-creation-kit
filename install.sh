@@ -1,6 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 editor_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+if [[ "${1:-}" == "--with-previews" && "$#" == 1 ]]; then
+    if ! /usr/bin/python3 -m venv "$editor_dir/.venv"; then
+        echo 'Install virtual-environment support first: sudo apt install python3-venv' >&2
+        exit 1
+    fi
+    "$editor_dir/.venv/bin/python" -m pip install --disable-pip-version-check -r "$editor_dir/requirements-viewer.txt"
+elif [[ "$#" != 0 ]]; then
+    echo 'Usage: bash install.sh [--with-previews]' >&2
+    exit 2
+fi
 /usr/bin/python3 - "$editor_dir" <<'PY'
 from pathlib import Path
 import subprocess
@@ -24,12 +34,16 @@ except (OSError, subprocess.CalledProcessError):
 applications = Path.home() / '.local/share/applications'
 applications.mkdir(parents=True, exist_ok=True)
 desktop.mkdir(parents=True, exist_ok=True)
-quoted = str(source).replace('\\', '\\\\').replace('"', '\\"').replace('$', '\\$').replace('`', '\\`').replace('%', '%%')
+interpreter = source.parent / '.venv/bin/python'
+if not interpreter.is_file():
+    interpreter = Path(sys.executable)
+def quote(value):
+    return '"' + str(value).replace('\\', '\\\\').replace('"', '\\"').replace('$', '\\$').replace('`', '\\`').replace('%', '%%') + '"'
 entry = f'''[Desktop Entry]
 Type=Application
 Name=Credna's Creation Kit
 Comment=Edit Fortune's Weave 1.00 characters, classes, skills, items, supports, recruitment, progression, appearance rules, profiles, affiliations, facilities, rewards, shops and loot
-Exec=/usr/bin/python3 "{quoted}"
+Exec={quote(interpreter)} {quote(source)}
 Icon=applications-games
 Terminal=false
 Categories=Game;Utility;

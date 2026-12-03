@@ -8,6 +8,6 @@ Select an identifier to inspect its definitions, direct users, connected rules a
 
 The AID browser does not evaluate appearance conditions or predict the final rendered character. A stored reference is evidence of a link, not proof that the appearance is active in a particular scene. Editing takes place in the linked character/class/item/Legion or [Appearance rules](Appearance.md) view.
 
-There are no model or portrait previews, and identifiers do not include the underlying assets.
+The **Visual preview** tab opens an offline 3D model, static portrait and voice viewer using your own local assets. Choose **Locate assets…** to select their folder. See [asset preview setup and controls](Asset-previews.md). Identifiers and reference tables alone do not include the underlying assets.
 
 [Guide home](Home.md)

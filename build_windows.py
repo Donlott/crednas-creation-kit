@@ -20,13 +20,14 @@ def main():
     subprocess.run([sys.executable, '-m', 'PyInstaller', '--noconfirm', '--clean',
                     '--onefile', '--windowed', '--noupx', '--name', name,
                     '--collect-all', 'zstandard', '--copy-metadata', 'zstandard',
+                    '--collect-all', 'texture2ddecoder', '--copy-metadata', 'texture2ddecoder',
                     'windows_launcher.py'], cwd=root, check=True)
     executable = root/'dist'/(name+'.exe')
     report = root/'dist'/'windows-self-test.json'
     report.unlink(missing_ok=True)
     subprocess.run([str(executable), '--self-test', str(report)], cwd=root, check=True, timeout=120)
     health = json.loads(report.read_text(encoding='utf8'))
-    if not health.get('frozen') or not health.get('zstandard') or health.get('version') != fw_editor.VERSION or health.get('app_name') != APP_NAME:
+    if not health.get('frozen') or not health.get('zstandard') or not health.get('texture_decoder') or health.get('version') != fw_editor.VERSION or health.get('app_name') != APP_NAME:
         raise SystemExit('Packaged executable failed its health check.')
     bundle = root/'dist'/f'{name}-{fw_editor.VERSION}-Windows-x64.zip'
     with zipfile.ZipFile(bundle, 'w', zipfile.ZIP_DEFLATED) as archive:
@@ -46,9 +47,10 @@ def main():
             archive.write(notice, folder+'licenses/'+notice.parent.name+'-license.terms')
         for notice in sorted((root/'licenses').iterdir()):
             if notice.is_file():archive.write(notice, folder+'licenses/'+notice.name)
-        for project in ('zstandard', 'pyinstaller'):
+        for project in ('zstandard', 'pyinstaller', 'texture2ddecoder'):
             package = distribution(project)
-            notices = [file for file in package.files or [] if 'licenses/' in str(file).replace('\\', '/')]
+            notices = [file for file in package.files or [] if 'licenses/' in str(file).replace('\\', '/')
+                       or file.name.lower().startswith(('license', 'copying', 'notice'))]
             if not notices:
                 raise SystemExit(project+' license notices were not found.')
             for notice in notices:

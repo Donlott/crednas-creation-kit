@@ -1,0 +1,2 @@
+# Optional for source/Linux texture and portrait previews; bundled on Windows.
+texture2ddecoder==1.0.6

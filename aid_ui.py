@@ -171,4 +171,7 @@ def show_aid(app,aid):
     lines+=['','Skipped files:']+[source+': '+error for source,error in coverage['errors']]
     lines+=['','Readable source files:']+coverage['files']
     readonly_text(tabs['Coverage'],'\n'.join(lines))
-    app.notebook.select(min(active,len(tabs)-1))
+    from aid_preview_ui import build_tab
+    visual=ttk.Frame(app.notebook);app.notebook.add(visual,text='Visual preview')
+    build_tab(app,visual,aid)
+    app.notebook.select(min(active,len(app.notebook.tabs())-1))
