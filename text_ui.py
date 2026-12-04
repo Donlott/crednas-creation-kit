@@ -53,7 +53,7 @@ class TextEditor(tk.Toplevel):
         super().__init__(app);self.app=app;self.banks={};self.comparison={};self.doc=None;self.index=None
         self.results=[];self.page=0;self.loading=False;self.pending=None;self.filter_job=None;self.selecting=False;self.filling=False
         self.restore_comparison=app.preferences.values.get('last_text_comparison')
-        self.title(APP_NAME+' · Text editor');self.geometry('1240x800');self.minsize(1000,680)
+        self.title(APP_NAME+' · Dialogue & text editor');self.geometry('1320x940');self.minsize(1000,760)
         self.transient(app);self.grab_set();self.protocol('WM_DELETE_WINDOW',self.close)
         self.query=tk.StringVar();self.source=tk.StringVar(value='All banks');self.modified=tk.BooleanVar();self.language=tk.StringVar(value='USen')
         self.notice=tk.StringVar(value='Open a message folder, or an individual MSBT bank.');self.heading=tk.StringVar(value='Select a message')
@@ -73,7 +73,8 @@ class TextEditor(tk.Toplevel):
         ttk.Checkbutton(filters,text='Edited only',variable=self.modified,command=self.filter).pack(side='left')
         panes=ttk.Panedwindow(self,orient='horizontal');panes.pack(fill='both',expand=True,padx=7)
         left=ttk.Frame(panes,width=360);right=ttk.Frame(panes);panes.add(left,weight=1);panes.add(right,weight=3)
-        self.tree=ttk.Treeview(left,columns=('id','text','bank'),show='headings',selectmode='browse',height=17)
+        self.tree=ttk.Treeview(left,columns=('id','speaker','text','bank'),show='headings',selectmode='browse',height=17)
+        self.tree.heading('speaker',text='Speaker');self.tree.column('speaker',width=100,minwidth=60)
         self.tree.heading('id',text='Message ID');self.tree.heading('text',text='Text')
         self.tree.heading('bank',text='Bank');self.tree.column('bank',width=90,minwidth=55)
         self.tree.column('id',width=160,minwidth=100);self.tree.column('text',width=130,minwidth=65)
@@ -89,14 +90,17 @@ class TextEditor(tk.Toplevel):
         details=ttk.Label(right,textvariable=self.details,style='Hint.TLabel',wraplength=730);details.pack(anchor='w',padx=7,pady=(2,5))
         right.bind('<Configure>',lambda e:(heading.configure(wraplength=max(200,e.width-14)),details.configure(wraplength=max(200,e.width-14))))
         ttk.Label(right,text='Edited text · keep the highlighted control markers in order',style='Hint.TLabel').pack(anchor='w',padx=7)
-        self.editor=self.text(right,height=9);self.editor.tag_configure('control',background='#f5dfad',foreground='#634c17')
+        self.editor=self.text(right,height=4);self.editor.tag_configure('control',background='#f5dfad',foreground='#634c17')
         self.editor.bind('<<Modified>>',self.changed)
         actions=ttk.Frame(right,padding=(5,4));actions.pack(fill='x')
-        ttk.Button(actions,text='Apply text',command=self.apply_and_filter,style='Accent.TButton').pack(side='left')
+        ttk.Button(actions,text='Apply dialogue',command=self.apply_and_filter,style='Accent.TButton').pack(side='left')
         ttk.Button(actions,text='Reset message',command=self.reset).pack(side='left',padx=5)
         ttk.Button(actions,text='Find references',command=self.find_references).pack(side='left')
         self.tabs=ttk.Notebook(right);self.tabs.pack(fill='both',expand=True,padx=6,pady=(0,4))
+        from dialogue_ui import DialogueView
+        self.dialogue=DialogueView(self);self.tabs.add(self.dialogue,text='Dialogue')
         original=ttk.Frame(self.tabs);compare=ttk.Frame(self.tabs);preview=ttk.Frame(self.tabs);usage=ttk.Frame(self.tabs);controls=ttk.Frame(self.tabs)
+        self.usage_tab=usage
         for frame,title in [(original,'Original'),(compare,'Comparison'),(preview,'Text preview'),(usage,'References'),(controls,'Controls')]:self.tabs.add(frame,text=title)
         self.original=self.text(original,readonly=True);self.other=self.text(compare,readonly=True)
         self.preview=self.text(preview,readonly=True);self.usage=self.text(usage,readonly=True);self.control_details=self.text(controls,readonly=True)
@@ -120,7 +124,7 @@ class TextEditor(tk.Toplevel):
         box.configure(state='normal');box.delete('1.0','end');box.insert('1.0',value)
         if disabled:box.configure(state='disabled')
 
-    def dirty(self):return self.doc is not None and self.editor.get('1.0','end-1c')!=self.doc.value_at(self.index)
+    def dirty(self):return self.doc is not None and (self.editor.get('1.0','end-1c')!=self.doc.value_at(self.index) or self.dialogue.dirty())
 
     def changed(self,event=None):
         if not self.editor.edit_modified():return
@@ -141,11 +145,12 @@ class TextEditor(tk.Toplevel):
         try:
             key=next((k for k,d in self.app.documents.items() if d.filename==self.doc.filename),'Text · '+self.doc.filename)
             if key in self.app.documents and self.app.documents[key] is not self.doc:raise ValueError('This message bank was replaced. Reopen Text Editor before editing.')
-            self.doc.set_text(self.index,self.editor.get('1.0','end-1c'))
+            self.doc.set_entry(self.index,self.editor.get('1.0','end-1c'),self.dialogue.values())
             self.app.documents[key]=self.doc;self.app.sources[key]=self.doc.source_path
             if self.app.data_directory is None:self.app.data_directory=self.doc.source_path.parent
             self.app.suggestion_cache.clear();self.app.rebuild_translator()
-            self.notice.set('Text applied to the project. Original files stay unchanged.');return True
+            self.dialogue.show(self.doc,self.index)
+            self.notice.set('Dialogue applied to the project. Original files stay unchanged.');return True
         except Exception as exc:self.notice.set(str(exc));return False
 
     def apply_and_filter(self):
@@ -216,7 +221,7 @@ class TextEditor(tk.Toplevel):
             self.notice.set(f'Loaded {len(staged):,} banks · {sum(d.bank.count for d in staged.values()):,} messages'+(f' · {len(failures)} banks skipped (see loading report)' if failures else ''))
             self.loading_report=failures
             if failures:
-                self.put(self.usage,'Loading report\n\n'+'\n\n'.join(str(p)+'\n'+e for p,e in failures));self.tabs.select(3)
+                self.put(self.usage,'Loading report\n\n'+'\n\n'.join(str(p)+'\n'+e for p,e in failures));self.tabs.select(self.usage_tab)
             if not comparison and self.restore_comparison:
                 previous=self.restore_comparison;self.restore_comparison=None
                 if Path(previous).is_dir():self.load_path(previous,True)
@@ -228,13 +233,16 @@ class TextEditor(tk.Toplevel):
 
     def filter(self):
         self.filter_job=None;query=self.query.get().casefold();source=self.source.get();rows=[]
+        if self.banks:self.dialogue.resolve_names(self.doc or next(iter(self.banks.values())))
+        from dialogue_data import speaker
         for filename,doc in sorted(self.banks.items()):
             if source not in ('All banks',filename):continue
             for i,names in enumerate(doc.bank.names):
-                if self.modified.get() and i not in doc.changes:continue
+                if self.modified.get() and not doc.edited_at(i):continue
                 label=' / '.join(names) if names else f'#{i}'
                 text=doc.bank.plain(doc.value_at(i)) if i in doc.changes else doc.bank.plains[i]
-                if query and query not in (filename+' '+label+' '+text).casefold():continue
+                attributes=doc.attributes_at(i)
+                if query and query not in (filename+' '+label+' '+text+' '+speaker(attributes,self.dialogue.names,self.dialogue.actors)+' '+' '.join(str(v) for v in attributes.values())).casefold():continue
                 rows.append((filename,i,label,text))
         self.results=rows;self.page=min(self.page,max(0,(len(rows)-1)//self.PAGE));self.render()
 
@@ -247,7 +255,9 @@ class TextEditor(tk.Toplevel):
         start=self.page*self.PAGE
         for n,(filename,i,label,text) in enumerate(self.results[start:start+self.PAGE],start):
             bank=Path(filename).name.removesuffix('.msbt.zst')+' · '+self.banks[filename].language
-            self.tree.insert('','end',iid=str(n),values=(label,text.replace('\n',' ↵ ')[:180],bank),tags=('edited',) if i in self.banks[filename].changes else ())
+            from dialogue_data import speaker
+            who=speaker(self.banks[filename].attributes_at(i),self.dialogue.names,self.dialogue.actors)
+            self.tree.insert('','end',iid=str(n),values=(label,who,text.replace('\n',' ↵ ')[:180],bank),tags=('edited',) if self.banks[filename].edited_at(i) else ())
         self.count.set(f'{len(self.results):,} · {self.page+1}/{max(1,(len(self.results)+self.PAGE-1)//self.PAGE)}')
         self.selecting=False
 
@@ -272,13 +282,14 @@ class TextEditor(tk.Toplevel):
         self.put(self.other,other.value_at(other_index) if other is not None and other_index is not None else 'No matching message in the comparison folder. Entries are matched by message ID, not row number.')
         self.put(self.usage,'Choose Find references to search current loaded tables and scripts for this message ID.')
         self.put(self.control_details,'\n\n'.join(c.marker+' · '+c.summary+'\nBytes: '+c.raw.hex(' ') for c in doc.bank.controls[index]) or 'No control codes in this message.')
+        self.dialogue.show(doc,index)
 
     def find_references(self):
         if self.doc is None:return
         rows=[]
         for label in self.doc.bank.names[self.index]:rows.extend(references(self.app.documents,label))
         self.put(self.usage,'\n\n'.join(f'{filename}\n{module} · {record}\n{field}' for filename,module,record,field in rows) or 'No direct references found in currently loaded tables/scripts. Dialogue can also be selected by engine conventions or scripts that are not loaded.')
-        self.tabs.select(3)
+        self.tabs.select(self.usage_tab)
 
     def close(self):
         if not self.apply():return

@@ -83,6 +83,8 @@ class MessageBank:
                 if index>=self.count or name in self.labels:error('Duplicate MSBT label or invalid message index.')
                 self.labels[name]=index;self.names[index].append(name);pos=end+4
         self.plains=[self.plain(t) for t in self.texts]
+        from dialogue_data import DialogueAttributes
+        self.dialogue=DialogueAttributes(self)
 
     def decode(self,chunk):
         at=0;begin=0;out=[];controls=[]
@@ -127,8 +129,9 @@ class MessageBank:
         if len(data)>LIMIT:error('Message exceeds the supported size limit.')
         return data
 
-    def build(self,changes):
-        if not changes:return self.source
+    def build(self,changes,attribute_changes=None):
+        attribute_changes=attribute_changes or {}
+        if not changes and not attribute_changes:return self.source
         chunks=list(self.chunks)
         for index,text in changes.items():chunks[index]=self.encode(index,text)
         txt=bytearray(struct.pack('<I',self.count)+b'\0'*(4*self.count)+self.prefix);cache={}
@@ -136,9 +139,10 @@ class MessageBank:
             identity=(self.offsets[i],chunk)
             if identity not in cache:cache[identity]=len(txt);txt.extend(chunk)
             struct.pack_into('<I',txt,4+4*i,cache[identity])
+        attributes=self.dialogue.build(attribute_changes) if attribute_changes else self.parts.get(b'ATR1')
         result=bytearray(self.raw[:32])
         for header,payload,padding in self.sections:
-            value=bytes(txt) if header[:4]==b'TXT2' else payload
+            value=bytes(txt) if header[:4]==b'TXT2' and changes else attributes if header[:4]==b'ATR1' else payload
             head=bytearray(header);struct.pack_into('<I',head,4,len(value));result.extend(head+value)
             size=-len(result)%16;result.extend(padding if len(padding)==size else b'\xab'*size)
         if len(result)>LIMIT:error('Message bank exceeds the supported size limit.')
@@ -148,6 +152,11 @@ class MessageBank:
         if checked.labels!=self.labels or checked.count!=self.count:error('Text export changed message identities.')
         for i,chunk in enumerate(chunks):
             if checked.chunks[i]!=chunk:error('Text export failed byte-preservation verification.')
+        if attribute_changes:
+            if checked.parts.get(b'ATR1')!=attributes or not checked.dialogue.fields:error('Dialogue export failed verification.')
+            for i,row in enumerate(self.dialogue.values):
+                for name,value in row.items():
+                    if checked.dialogue.values[i][name]!=attribute_changes.get((i,name),value):error('Dialogue export changed an unrelated attribute.')
         if self.source.startswith(b'MsgStdBn'):return result
         from script_data import compress
         return compress(result)
@@ -158,42 +167,73 @@ class MessageDocument:
     def __init__(self,raw,filename,source_path=None):
         if not valid_source(filename):error('Invalid message-bank output path.')
         self.raw=bytes(raw);self.filename=filename;self.source_path=Path(source_path).resolve() if source_path else None
-        self.fingerprint=hashlib.sha256(raw).hexdigest();self.bank=MessageBank(raw);self.changes={}
+        self.fingerprint=hashlib.sha256(raw).hexdigest();self.bank=MessageBank(raw);self.changes={};self.attribute_changes={}
         self.language=PurePosixPath(filename).parts[1]
     @property
-    def modified(self):return bool(self.changes)
+    def modified(self):return bool(self.changes or self.attribute_changes)
+    def edited_at(self,index):return index in self.changes or any(i==index for i,_ in self.attribute_changes)
+    def attributes_at(self,index):
+        if not self.bank.dialogue.fields:return {}
+        if type(index) is not int or not 0<=index<self.bank.count:error('Unknown message index.')
+        return {name:self.attribute_changes.get((index,name),value) for name,value in self.bank.dialogue.values[index].items()}
+    def set_attributes(self,index,values):
+        if not isinstance(values,dict):error('Dialogue attributes must be a field dictionary.')
+        for name,value in values.items():self.bank.dialogue.validate(index,name,value)
+        for name,value in values.items():
+            key=(index,name)
+            if value==self.bank.dialogue.values[index][name]:self.attribute_changes.pop(key,None)
+            else:self.attribute_changes[key]=value
+    def set_entry(self,index,text,attributes):
+        # Validate both first so an invalid pending text/control never half-applies a speaker edit.
+        self.bank.encode(index,text)
+        for name,value in attributes.items():self.bank.dialogue.validate(index,name,value)
+        self.set_text(index,text);self.set_attributes(index,attributes)
     def value_at(self,index):return self.changes.get(index,self.bank.texts[index])
     def set_text(self,index,value):
         self.bank.encode(index,value)
         if value==self.bank.texts[index]:self.changes.pop(index,None)
         else:self.changes[index]=value
-    def reset(self,index):self.changes.pop(index,None)
-    def clear_edits(self):self.changes={}
-    def snapshot_edits(self):return deepcopy(self.changes)
-    def restore_edits(self,state):self.changes=deepcopy(state)
+    def reset(self,index):
+        self.changes.pop(index,None);self.attribute_changes={k:v for k,v in self.attribute_changes.items() if k[0]!=index}
+    def clear_edits(self):self.changes={};self.attribute_changes={}
+    def snapshot_edits(self):return deepcopy((self.changes,self.attribute_changes))
+    def restore_edits(self,state):self.changes,self.attribute_changes=deepcopy(state)
     def build(self):
         from script_data import compress
-        result=self.bank.build(self.changes)
+        result=self.bank.build(self.changes,self.attribute_changes)
         return compress(result) if result.startswith(b'MsgStdBn') else result
     def apply_to_generated(self,raw):
         other=MessageBank(raw)
         if other.encoding!=self.bank.encoding or other.count<self.bank.count or any(other.labels.get(k)!=v for k,v in self.bank.labels.items()) or other.chunks[:self.bank.count]!=self.bank.chunks:
             error('The text editor and generated purchase/skill text use different original message banks. Load matching sources before exporting.')
-        return other.build(self.changes)
+        if self.attribute_changes and (other.dialogue.fields!=self.bank.dialogue.fields or other.dialogue.values[:self.bank.count]!=self.bank.dialogue.values):
+            error('Generated messages use different original dialogue attributes.')
+        return other.build(self.changes,self.attribute_changes)
     def project(self):
-        data={'format':'fw-message-edits-v1','source_file':self.filename,'source_sha256':self.fingerprint,
+        data={'format':'fw-message-edits-v2' if self.attribute_changes else 'fw-message-edits-v1','source_file':self.filename,'source_sha256':self.fingerprint,
               'changes':[{'index':i,'text':v} for i,v in sorted(self.changes.items())]}
+        if self.attribute_changes:
+            data['attribute_changes']=[{'index':i,'field':f,'value':v} for (i,f),v in sorted(self.attribute_changes.items())]
         if self.source_path:data['source_path']=str(self.source_path)
         return data
     def load_project(self,data):
-        if not isinstance(data,dict) or data.get('format')!='fw-message-edits-v1' or data.get('source_file')!=self.filename or data.get('source_sha256')!=self.fingerprint:error('Text project belongs to a different original message bank.')
+        if not isinstance(data,dict) or data.get('format') not in ('fw-message-edits-v1','fw-message-edits-v2') or data.get('source_file')!=self.filename or data.get('source_sha256')!=self.fingerprint:error('Text project belongs to a different original message bank.')
         edits=data.get('changes');trial={}
         if not isinstance(edits,list):error('Invalid message edits.')
         for item in edits:
             if not isinstance(item,dict) or set(item)!={'index','text'} or type(item['index']) is not int or item['index'] in trial:error('Invalid or duplicate message edit.')
             i=item['index'];self.bank.encode(i,item['text'])
             if item['text']!=self.bank.texts[i]:trial[i]=item['text']
+        attributes=data.get('attribute_changes',[]);attr_trial={}
+        if not isinstance(attributes,list):error('Invalid dialogue attribute edits.')
+        for item in attributes:
+            if not isinstance(item,dict) or set(item)!={'index','field','value'} or type(item['index']) is not int or not isinstance(item['field'],str):error('Invalid dialogue attribute edit.')
+            i,f,v=item['index'],item['field'],item['value'];key=(i,f)
+            if key in attr_trial:error('Duplicate dialogue attribute edit.')
+            self.bank.dialogue.validate(i,f,v)
+            attr_trial[key]=v
         self.changes=trial
+        self.attribute_changes={k:v for k,v in attr_trial.items() if v!=self.bank.dialogue.values[k[0]][k[1]]}
 
 
 def discover(root,language='USen'):
@@ -218,7 +258,7 @@ def discover(root,language='USen'):
 
 def prepare_project(documents,sources,base,project):
     payload=project.get('documents',{}) if isinstance(project,dict) else {}
-    if project.get('format')=='fw-message-edits-v1':payload={project.get('source_file'):project}
+    if project.get('format') in ('fw-message-edits-v1','fw-message-edits-v2'):payload={project.get('source_file'):project}
     if not isinstance(payload,dict):return
     pending=[]
     for filename,data in payload.items():

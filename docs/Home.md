@@ -25,7 +25,7 @@ Start with [Getting started](Getting-started.md), then read [Projects and export
 | [Progression & Difficulty](Progression-and-difficulty.md) | Additional progression and difficulty values |
 | [Events](Events.md) | Stored event conditions, arguments, flags and schedules |
 
-[Text editor](Text-editor.md) is available through **Tools → Text editor…** for message-bank editing and language comparison.
+[Dialogue and text editor](Text-editor.md) is available through **Tools → Text editor…** for conversations, speakers, scene/sound commands, message text and language comparison.
 
 [Compiled scripts](Scripts.md) is available through **Tools → Script editor…**. See [Translations](Translations.md) for English previews and the local glossary, and [Maintainers](Maintainers.md) for build and release instructions.
 

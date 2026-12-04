@@ -27,7 +27,7 @@ from localization import Translator, JAPANESE
 from asset_index import AssetIndex
 from item_index import reference_ids
 
-VERSION = '1.06'
+VERSION = '1.07'
 MESSAGE_TABLES = ('Person','Job','Skill','Item','Clan','Roster','ScoutInfo','System_Facility','System_Notice','System_Hub','System_Gmap','System_Dungeon','System','BattleTitle','Spot','Divination','Shop','Legion')
 FORMATS = {'u8': 'B', 's8': 'b', 'b8': 'B', 'bool': 'B', 'u16': 'H',
            's16': 'h', 'b16': 'H', 'u32': 'I', 's32': 'i', 'b32': 'I', 'int':'i'}
@@ -1029,7 +1029,7 @@ def load_suite_project(documents, project):
         if project.get('format') in ('fw-skill-edits-v1','fw-skill-edits-v2'):
             filename=project.get('source_file')
             if filename not in {kind.filename for kind in SKILL_TABLES}:raise DataError('Unsupported skill source file.')
-        if project.get('format')=='fw-message-edits-v1':
+        if project.get('format') in ('fw-message-edits-v1','fw-message-edits-v2'):
             from text_data import valid_source
             filename=project.get('source_file')
             if not valid_source(filename):raise DataError('Unsupported message source file.')

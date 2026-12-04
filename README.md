@@ -2,7 +2,7 @@
 
 **This program cannot run or emulate games. It only edits files that you provide.**
 
-# Credna's Creation Kit 1.06
+# Credna's Creation Kit 1.07
 
 A Windows and Linux file editor for **Fortune's Weave**, supporting game version **1.00**.
 
@@ -18,7 +18,7 @@ A Windows and Linux file editor for **Fortune's Weave**, supporting game version
 - Add or duplicate inventory entries in existing shops, including newly created items.
 - Edit battle deployment, Legion definitions, automatic progression and difficulty adjustments.
 - Edit event conditions and timelines, plus supported compiled-script constants and instructions.
-- Search and edit dialogue, names and descriptions with protected formatting codes and a second-language comparison.
+- Edit dialogue with speaker names, scene/sound commands and expression arguments; search names/descriptions and compare languages while preserving inline controls.
 - Browse forced tutorial sequences, inspect progression dependencies and test supported guidance bypasses.
 - Export an experimental patch for direct mount/skill-variant purchases, with per-variant prices, availability and chapter limits (verified game build required).
 - Add experimental direct battalion purchases, with editable prices, availability and chapter limits, compatible with Buyable mounts.
