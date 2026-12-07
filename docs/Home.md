@@ -10,6 +10,7 @@ Start with [Getting started](Getting-started.md), then read [Projects and export
 | --- | --- |
 | [Characters](Characters.md) | Personal values, class/skill/item links and character creation |
 | [Classes](Classes.md) | Class stats, equipment, skills, promotions and class creation |
+| [Mounts](Mounts.md) | Mount data, paired riding skills, seed previews and shared bond requirements |
 | [AIDs](AIDs.md) | Appearance identifiers, source grouping and usage links |
 | [Learning tables](Learning.md) | Learn lists, entry expansion and new lists |
 | [GLID progression](GLID.md) | Stored automatic-progression entries |

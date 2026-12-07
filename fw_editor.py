@@ -27,8 +27,8 @@ from localization import Translator, JAPANESE
 from asset_index import AssetIndex
 from item_index import reference_ids
 
-VERSION = '1.07'
-MESSAGE_TABLES = ('Person','Job','Skill','Item','Clan','Roster','ScoutInfo','System_Facility','System_Notice','System_Hub','System_Gmap','System_Dungeon','System','BattleTitle','Spot','Divination','Shop','Legion')
+VERSION = '1.08'
+MESSAGE_TABLES = ('Ride','Person','Job','Skill','Item','Clan','Roster','ScoutInfo','System_Facility','System_Notice','System_Hub','System_Gmap','System_Dungeon','System','BattleTitle','Spot','Divination','Shop','Legion')
 FORMATS = {'u8': 'B', 's8': 'b', 'b8': 'B', 'bool': 'B', 'u16': 'H',
            's16': 'h', 'b16': 'H', 'u32': 'I', 's32': 'i', 'b32': 'I', 'int':'i'}
 LIMITS = {t: ((-(1 << (struct.calcsize(f) * 8 - 1)), (1 << (struct.calcsize(f) * 8 - 1)) - 1)
@@ -563,6 +563,15 @@ class Job(ClassCreation,EditableTable):
     prefix = 'JID_'
     filename = 'Job.bin'
     project_format = 'fw-class-edits-v1'
+
+    def __init__(self,raw):
+        super().__init__(raw)
+        from mount_editor import MountTable
+        self.mounts=MountTable(self) if any(g[0]=='乗り物' for g in self.groups()) else None
+
+    def edit_target(self,pid,offset):
+        if pid.startswith('RID_'):return self.mounts.by_pid[pid],self.mounts.by_offset[offset]
+        return super().edit_target(pid,offset)
 
     def build(self):
         if self.added_class_count:
@@ -1406,7 +1415,7 @@ def main():
             left = ttk.Frame(pane, width=245, padding=(0, 0, 7, 0)); pane.add(left, weight=0)
             module_row=ttk.Frame(left); module_row.pack(fill='x',pady=(0,6))
             ttk.Label(module_row,text='Module').pack(side='left',padx=(0,5))
-            self.module_choice=ttk.Combobox(module_row,textvariable=self.module,values=('Characters','Classes','AIDs','Learning tables','GLID progression','Skills','Items','Supports & Recruitment','Appearance rules','Profiles & Affiliations','Facilities & Rewards','Shop & Loot','Battle deployment','Legion','Progression & Difficulty','Events'),state='readonly',width=17)
+            self.module_choice=ttk.Combobox(module_row,textvariable=self.module,values=('Characters','Classes','Mounts','AIDs','Learning tables','GLID progression','Skills','Items','Supports & Recruitment','Appearance rules','Profiles & Affiliations','Facilities & Rewards','Shop & Loot','Battle deployment','Legion','Progression & Difficulty','Events'),state='readonly',width=17)
             self.module_choice.pack(side='left',fill='x',expand=True)
             self.module_choice.bind('<<ComboboxSelected>>',lambda _:self.switch_module())
             search_row = ttk.Frame(left); search_row.pack(fill='x', pady=(0, 4))
@@ -1778,6 +1787,8 @@ def main():
             return [line.strip() for line in raw.splitlines() if line.strip()] if field.kind in LIST_TYPES else raw
 
         def apply(self, quiet=False):
+            mounts=getattr(self,'mount_edit_window',None)
+            if mounts is not None and mounts.winfo_exists() and not mounts.apply():return False
             text_window=getattr(self,'text_window',None)
             if text_window and text_window.winfo_exists() and not text_window.apply():return False
             if not self.current:
@@ -1851,6 +1862,11 @@ def main():
                     if editor.constant_tree.exists(record_id.removeprefix('SCRIPT_STRING_')):
                         editor.constant_tree.selection_set(record_id.removeprefix('SCRIPT_STRING_'));editor.select_constant()
                 return bool(editor)
+            if name=='Mounts':
+                self.module.set(self.active_module)
+                if not self.apply(True):return False
+                from mount_editor import open_editor
+                return bool(open_editor(self))
             if name=='AIDs':return self.switch_aids(record_id)
             growth=self.documents.get('Learning tables')
             document=growth.progression if name=='GLID progression' and growth else self.documents.get(name)
@@ -2037,6 +2053,8 @@ def main():
             if base is None:self.error('No supported tables were found. Select GameData containing Person.bin, Job.bin, Growth.bin, Reliance.bin, Profile.bin, Skill*.bin, Item*.bin, AssetTable*.bin, Facility.bin, Reward*.bin, Legion.bin, Growth_P0.bin or Dispos/*.bin.');return
             try:
                 documents,sources=prepared if prepared is not None else read_editable_tables(base)
+                mount_window=getattr(self,'mount_edit_window',None)
+                if mount_window is not None and mount_window.winfo_exists():mount_window.destroy()
                 text_window=getattr(self,'text_window',None)
                 if text_window and text_window.winfo_exists():text_window.destroy()
                 self.clear_previews();self.widgets={};self.current=None

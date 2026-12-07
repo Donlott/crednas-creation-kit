@@ -2,13 +2,14 @@
 
 **This program cannot run or emulate games. It only edits files that you provide.**
 
-# Credna's Creation Kit 1.07
+# Credna's Creation Kit 1.08
 
 A Windows and Linux file editor for **Fortune's Weave**, supporting game version **1.00**.
 
 ## Features
 
 - Edit characters, classes, stats, aptitudes, skills and items.
+- Edit mounts, paired normal/upgraded skill pools, food preferences, stats and level item draws; inspect shared bond requirements.
 - Create or duplicate characters, classes, items, skills and learning lists; expand supported learning entries.
 - Create skill variants with private English text and shortcuts for passive upgrades, damage taken, Hit and weapon conditions.
 - Read live explanations of known skill effects, activation checks and stat modifiers; follow linked components and distinguish inferred meanings from unknown fields.

@@ -79,11 +79,14 @@ def catalog(job,skills,names):
         if (number,amount)!=(index,1):break
         rid=job.string(struct.unpack_from('<Q',job.raw,at+8)[0])
         if not rid.startswith('RID_') or job.labels.get(rid)!=at:raise DataError('Unsupported mount record index.')
-        first=text_value(job,at+0x70,'data[]');second=text_value(job,at+0x80,'data[]')
+        view=getattr(job,'mounts',None)
+        def current(offset,kind):
+            return view.value(view.by_pid[rid],view.by_offset[offset]) if view is not None else text_value(job,at+offset,kind)
+        first=current(0x70,'data[]');second=current(0x80,'data[]')
         pairs=variant_seeds(first,second)
         if not pairs:continue # Engine default/no-mount placeholders have no traits.
-        if not index or not 1<=job.raw[at+0x20]<=5:raise DataError('Unsupported purchasable mount type: '+rid)
-        key=text_value(job,at+0x28,'string')
+        if not index or not 1<=(current(0x20,'u8') if view is not None else job.raw[at+0x20])<=5:raise DataError('Unsupported purchasable mount type: '+rid)
+        key=current(0x28,'string')
         if key not in names:raise DataError('The English Ride message bank is missing a mount name: '+key)
         mount_name=names[key]
         for a,b,seed in pairs:
@@ -91,7 +94,7 @@ def catalog(job,skills,names):
             elif rid=='RID_馬' and (a,b)==MOVE:iid=HORSE_MOVE
             else:iid=PREFIX+hashlib.sha256((rid+'\0'+a+'\0'+b).encode('utf8')).hexdigest()[:16]
             if iid in seen:raise DataError('Duplicate mount offer ID.')
-            seen.add(iid);result.append(MountOffer(iid,rid,index,seed,bool(job.raw[at+0x6c]),mount_name,a,b,skill_name(a),skill_name(b),default_price(job.raw[at+0x6e],a)))
+            seen.add(iid);result.append(MountOffer(iid,rid,index,seed,bool(current(0x6c,'u8') if view is not None else job.raw[at+0x6c]),mount_name,a,b,skill_name(a),skill_name(b),default_price(current(0x6e,'u8') if view is not None else job.raw[at+0x6e],a)))
     if not result:raise DataError('No purchasable mount skill variants were found.')
     if len(result)>256:raise DataError('The executable patch supports at most 256 mount/skill offers.')
     return result

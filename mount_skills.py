@@ -44,4 +44,8 @@ def horse_seeds(job,ride):
         name,kind,_,size,offset=struct.unpack_from('<QQQII',job.raw,schema+i*32)
         if offset in (0x70,0x80):found[offset]=(job.string(name),job.string(kind),size)
     if found!={0x70:('騎乗スキル1段階','data[]',16),0x80:('騎乗スキル2段階','data[]',16)}:raise DataError('Unsupported mount riding-skill fields.')
+    view=getattr(job,'mounts',None)
+    if view is not None:
+        row=next(r for r in view.records if r.offset==ride)
+        return choose_seeds(view.value(row,view.by_offset[0x70]),view.value(row,view.by_offset[0x80]))
     return choose_seeds(text_value(job,ride+0x70,'data[]'),text_value(job,ride+0x80,'data[]'))
