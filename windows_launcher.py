@@ -32,7 +32,7 @@ def self_test(report):
     import person_ui, person_creation, person_index
     import event_ui, event_data, script_inspector, script_ui, script_data, script_bytecode, script_opcodes
     import tutorial_ui, tutorial_data, tutorial_catalog
-    import mount_ui, mount_data, mount_native, mount_skills, mount_catalog, message_append
+    import mount_ui, mount_data, mount_native, mount_skills, mount_catalog, mount_editor, message_append
     import battalion_ui, battalion_data, battalion_native
     import asset_index, appearance_data, item_index, skill_index, reliance_data, localization
     import aid_preview_ui, aid_media, media_binary, model_preview, texture_preview
@@ -50,7 +50,7 @@ def self_test(report):
                 app.update()
                 assert app.title() == f'{APP_NAME} {fw.VERSION}'
                 modules = list(app.module_choice.cget('values'))
-                assert len(modules) == 16 and 'Shop & Loot' in modules and 'Battle deployment' in modules and 'Legion' in modules and 'Progression & Difficulty' in modules
+                assert len(modules) == 17 and 'Mounts' in modules and 'Shop & Loot' in modules and 'Battle deployment' in modules and 'Legion' in modules and 'Progression & Difficulty' in modules
                 result.update(tk=app.tk.call('info', 'patchlevel'), modules=modules, texture_decoder=texture_decoder)
             finally:
                 app.destroy()
