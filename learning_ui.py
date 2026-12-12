@@ -3,6 +3,36 @@ import tkinter as tk
 from tkinter import ttk,simpledialog
 
 
+PROFICIENCIES = ('Sword', 'Spear', 'Axe', 'Bow', 'Gauntlet', 'Black Magic',
+                 'White Magic', 'Special', 'Infantry', 'Riding', 'Armor', 'Flying', 'Authority')
+RANKS = ('No rank', 'E', 'E+', 'D', 'D+', 'C', 'C+', 'B', 'B+', 'A', 'A+', 'S', 'S+')
+
+
+def display_code(labels, code):
+    return labels[code] if 0 <= code < len(labels) else str(code)
+
+
+def requirement(kind, rank):
+    # The zero pair also occurs on level and condition grants.
+    return ('—' if kind == rank == 0 else display_code(PROFICIENCIES, kind),
+            display_code(RANKS, rank))
+
+
+class LearningChoice(ttk.Combobox):
+    """Keep numeric input available for custom tables and unknown codes."""
+    def __init__(self, parent, labels, code, width):
+        super().__init__(parent, values=labels, width=width, height=len(labels))
+        self.labels = labels
+        self.set(display_code(labels, code))
+
+    def learning_code(self):
+        text = self.get().strip()
+        for code, label in enumerate(self.labels):
+            if text.casefold() == label.casefold():
+                return str(code)
+        return text
+
+
 def list_owners(app,key):
     doc=app.documents.get('Characters')
     if doc is None:return []
@@ -20,7 +50,7 @@ def refresh_entries(app):
     for row in rows:
         value=lambda offset:app.doc.value(row,app.doc.by_offset[offset])
         sid=value(0x28);result=app.translator.resolve(sid)
-        values=(row.index,value(0x20),value(0x21),value(0x22),
+        values=(row.index,value(0x20),*requirement(value(0x21),value(0x22)),
                 result.text if result.source!='Untranslated' else '',sid,len(value(0x38)))
         if app.learning_tree.exists(row.pid):app.learning_tree.item(row.pid,values=values)
         else:app.learning_tree.insert('','end',iid=row.pid,values=values)
@@ -31,10 +61,16 @@ def show_row(app,row):
     for child in app.learning_form.winfo_children():child.destroy()
     header=ttk.Frame(app.learning_form);header.pack(fill='x',pady=(0,6))
     ttk.Label(header,text=f'Entry {row.index}',font=('DejaVu Sans',9,'bold')).pack(side='left',padx=(0,12))
-    for offset,label in ((0x20,'Level'),(0x21,'Skill type code'),(0x22,'Skill level code')):
+    for offset,label in ((0x20,'Level'),(0x21,'Proficiency'),(0x22,'Rank')):
         field=app.doc.by_offset[offset]
         ttk.Label(header,text=label).pack(side='left',padx=(0,4))
-        widget=ttk.Entry(header,width=5,justify='right');widget.insert(0,str(app.doc.value(row,field)))
+        code=app.doc.value(row,field)
+        if offset==0x20:
+            widget=ttk.Entry(header,width=5,justify='right');widget.insert(0,str(code))
+        elif offset==0x21:
+            widget=LearningChoice(header,PROFICIENCIES,code,14)
+        else:
+            widget=LearningChoice(header,RANKS,code,8)
         widget.pack(side='left',padx=(0,12));app.widgets[offset]=(field,widget)
     body=ttk.Frame(app.learning_form);body.pack(fill='x')
     for column,text in ((0,'Field'),(1,'Raw reference / Japanese'),(2,'English / explanation')):
@@ -64,14 +100,14 @@ def show_table(app,record):
     app.details.set(f'{record.pid} · {len(rows)} entries'+(f' · {added} added' if added else '')+(' · new list' if record.pid in app.doc.new_lists else ' · original list'))
     entries=ttk.Frame(app.notebook,padding=7);app.notebook.add(entries,text='Entries')
     usage=ttk.Frame(app.notebook,padding=7);app.notebook.add(usage,text='Used by')
-    ttk.Label(entries,text='Additions are experimental: test the exported mod in game. Type/level codes remain raw; conditions use one ID per line.',
+    ttk.Label(entries,text='No rank means no proficiency rank is required. Sword is the default type at code 0. Test additions in game.',
               style='Hint.TLabel',wraplength=720).pack(anchor='w',pady=(0,6))
     pane=ttk.Panedwindow(entries,orient='vertical');pane.pack(fill='both',expand=True)
     upper=ttk.Frame(pane);lower=ttk.Frame(pane,padding=(0,8,0,0));pane.add(upper,weight=2);pane.add(lower,weight=1)
     frame=ttk.Frame(upper);frame.pack(fill='both',expand=True)
     columns=('row','level','type','rank','name','sid','conditions')
     listing=ttk.Treeview(frame,columns=columns,show='headings',selectmode='browse',height=9)
-    for key,title,width in [('row','#',32),('level','Level',45),('type','Type code',70),('rank','Skill level',70),
+    for key,title,width in [('row','#',32),('level','Level',45),('type','Proficiency',108),('rank','Rank',50),
                             ('name','English / explanation',210),('sid','Raw SID',230),('conditions','Conditions',80)]:
         listing.heading(key,text=title);listing.column(key,width=width,minwidth=28)
     scroll=ttk.Scrollbar(frame,orient='vertical',command=listing.yview);scroll.pack(side='right',fill='y')

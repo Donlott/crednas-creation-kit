@@ -27,7 +27,7 @@ from localization import Translator, JAPANESE
 from asset_index import AssetIndex
 from item_index import reference_ids
 
-VERSION = '1.08'
+VERSION = '1.09'
 MESSAGE_TABLES = ('Ride','Person','Job','Skill','Item','Clan','Roster','ScoutInfo','System_Facility','System_Notice','System_Hub','System_Gmap','System_Dungeon','System','BattleTitle','Spot','Divination','Shop','Legion')
 FORMATS = {'u8': 'B', 's8': 'b', 'b8': 'B', 'bool': 'B', 'u16': 'H',
            's16': 'h', 'b16': 'H', 'u32': 'I', 's32': 'i', 'b32': 'I', 'int':'i'}
@@ -1769,6 +1769,9 @@ def main():
             return field.kind=='string' and self.doc is not None and field.offset in self.doc.multiline_offsets
 
         def widget_value(self, field, widget):
+            if hasattr(widget, 'learning_code'):
+                try:return int(widget.learning_code(), 10)
+                except ValueError:raise DataError(f'{field.label}: select a listed value or enter a numeric code.')
             raw = widget.get('1.0', 'end-1c') if field.kind in LIST_TYPES or field.kind in NUMERIC_ARRAYS or self.multiline_text(field) else widget.get()
             if field.kind=='color':return raw_color(raw)
             if field.kind in FLOAT_TYPES:

@@ -31,8 +31,12 @@ with tempfile.TemporaryDirectory() as temporary:
                 assert len(app.learning_tree.get_children())==44
                 app.search.set('');app.switch_module('Learning tables','LID_ディートリヒ')
                 # Edit all data kinds through actual form widgets.
-                for offset,value in ((0x20,'19'),(0x21,'12'),(0x22,'9')):
-                    widget=app.widgets[offset][1];widget.delete(0,'end');widget.insert(0,value)
+                rows=app.doc.rows_by_table['LID_ディートリヒ']
+                assert app.learning_tree.item(rows[43].pid,'values')[2:4]==('Armor','D')
+                assert app.learning_tree.item(rows[0].pid,'values')[2:4]==('—','No rank')
+                widget=app.widgets[0x20][1];widget.delete(0,'end');widget.insert(0,'19')
+                app.widgets[0x21][1].set('Authority')
+                app.widgets[0x22][1].set('A')
                 field,widget=app.widgets[0x28];app.pick(field,widget)
                 dialog=next(w for w in app.winfo_children() if isinstance(w,tk.Toplevel))
                 entry=next(w for w in dialog.winfo_children() if isinstance(w,ttk.Entry))
@@ -46,6 +50,8 @@ with tempfile.TemporaryDirectory() as temporary:
                 assert app.apply();assert len(app.doc.changes)==5
                 first=app.doc.rows_by_table['LID_ディートリヒ'][0]
                 assert app.doc.value(first,app.doc.by_offset[0x20])==19
+                assert [app.doc.value(first,app.doc.by_offset[o]) for o in (33,34)]==[12,9]
+                assert app.learning_tree.item(first.pid,'values')[2:4]==('Authority','A')
                 # Copy/paste replaces values only, preserving entry identities/counts.
                 entries=app.nametowidget(app.notebook.tabs()[0])
                 tools=next(w for w in entries.winfo_children() if isinstance(w,ttk.Frame) and not isinstance(w,ttk.Panedwindow))
