@@ -50,7 +50,7 @@ def create_models(Binary,EditableTable,Field,Record,DataError,supported_types):
             self.by_offset={f.offset:f for f in self.fields}
             if len(self.by_offset)!=len(self.fields):raise DataError('Duplicate facility field offsets.')
             self.records=[];self.names={};self.locations={};self.collection_names=[];self.collection_offsets=[]
-            start=schema+count*32
+            start=owner.row_start(schema,count)
             def append(at,native_index,collection=None):
                 if at<32 or at+self.stride>32+self.size or struct.unpack_from('<HH',self.raw,at+16)!=(native_index,1):
                     raise DataError('Facility/reward record header differs from the supported layout.')

@@ -120,7 +120,7 @@ class AssetTable:
                 n,k,_,size,offset=struct.unpack_from('<QQQII',binary.raw,schema+i*32)
                 if offset<32 or offset+size>stride:raise ValueError('Asset field is outside its record.')
                 fields.append(AssetField(binary.string(n),binary.string(k),size,offset))
-            rows=[];start=schema+count*32
+            rows=[];start=binary.row_start(schema,count)
             for i in range(65536):
                 at=start+i*stride
                 if at+stride>32+binary.size or struct.unpack_from('<HH',binary.raw,at+16)!=(i,1):break

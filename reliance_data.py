@@ -35,7 +35,7 @@ def create_models(Binary,EditableTable,Field,Record,DataError,supported_types):
             self.by_offset={f.offset:f for f in self.fields}
             if len(self.by_offset)!=len(self.fields):raise DataError('Duplicate Reliance field offsets.')
             self.records=[];self.names={};self.anchors={};anchor=''
-            start=schema+self.fields_count*32
+            start=owner.row_start(schema,self.fields_count)
             for index in range(65536):
                 at=start+index*self.stride
                 if at+self.stride>32+self.size or struct.unpack_from('<HH',self.raw,at+16)!=(index,1):break

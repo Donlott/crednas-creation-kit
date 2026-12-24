@@ -42,8 +42,10 @@ def create_models(Binary,EditableTable,CollectionTable,Field,Record,DataError):
             if len(self.by_offset)!=count or {f.offset:(f.kind,f.size) for f in self.fields}!=EXPECTED[key]:raise DataError('Unsupported event field schema: '+self.filename)
             self.locked_offsets=frozenset({0x20} if key=='variables' else {0xd0} if key=='timeline' else ())
             self.collections=[];self.records=[];self.rows_by_table={};self.row_location={};self.names={}
-            start=schema+count*32
-            for i in range(65536):
+            # A relocated leaf array can immediately follow its container and
+            # start with a plausible next index. Stop at the declared count.
+            start,limit=owner.group_rows(schema,count)
+            for i in range(limit if limit is not None else 65536):
                 at=start+i*(container or self.stride)
                 if at+32>32+self.size or struct.unpack_from('<H',self.raw,at+16)[0]!=i:break
                 table=f'{key}:{i}';number,amount=struct.unpack_from('<HH',self.raw,at+16)
@@ -62,6 +64,8 @@ def create_models(Binary,EditableTable,CollectionTable,Field,Record,DataError):
                     row=Record(table+f':{j}',offset,ordinal);self.records.append(row);self.rows_by_table[table].append(row)
                     self.row_location[row.pid]=(table,j)
                 if key=='variables':self.names[table]=self.original(self.rows_by_table[table][0],self.by_offset[0x20])
+            if limit is not None and len(self.collections)!=limit:
+                raise DataError('Event collection count differs from the descriptor.')
             if not self.collections:raise DataError('No supported event rows: '+self.filename)
             self.by_pid={r.pid:r for r in self.records};self.tables_by_id={r.pid:r for r in self.collections}
             for row in self.records:

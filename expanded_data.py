@@ -49,7 +49,7 @@ def create_models(Binary,EditableTable,CollectionTable,Field,Record,DataError):
             if len(self.by_offset)!=count or {f.offset:(f.kind,f.size) for f in self.fields}!=EXPECTED[key]:
                 raise DataError('Unsupported '+self.filename+' '+self.title+' field layout.')
             self.collections=[];self.records=[];self.names={};self.rows_by_table={};self.row_location={};self.collection_offsets=[]
-            start=schema+count*32
+            start=owner.row_start(schema,count)
             def append(at,native_index,table,pid):
                 if at<32 or at+self.stride>32+self.size or struct.unpack_from('<HH',self.raw,at+16)!=(native_index,1):
                     raise DataError('Expanded progression entry header differs.')

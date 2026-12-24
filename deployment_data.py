@@ -30,7 +30,7 @@ def create_models(Binary,EditableTable,CollectionTable,Field,Record,DataError):
             if len(self.by_offset)!=count or {f.offset:(f.kind,f.size) for f in self.fields}!=EXPECTED:
                 raise DataError('Unsupported deployment unit layout: '+self.filename)
             self.collections=[];self.records=[];self.names={};self.rows_by_table={};self.row_location={};self.collection_offsets=[]
-            start=schema+count*32
+            start=owner.row_start(schema,count)
             for index in range(65536):
                 at=start+index*48
                 if at+48>32+self.size or struct.unpack_from('<H',self.raw,at+16)[0]!=index:break
@@ -92,7 +92,7 @@ def battle_links(base,binary_type):
     if not path.is_file():return []
     b=binary_type(path.read_bytes());group=next((g for g in b.groups() if g[0]=='戦場'),None)
     if not group or group[1:3]!=(480,69):raise ValueError('Unsupported BattleField.bin layout.')
-    _,stride,count,schema=group;start=schema+count*32;found=[]
+    _,stride,count,schema=group;start=b.row_start(schema,count);found=[]
     for index in range(65536):
         at=start+index*stride
         if at+stride>32+b.size or struct.unpack_from('<HH',b.raw,at+16)!=(index,1):break

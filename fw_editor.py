@@ -27,7 +27,7 @@ from localization import Translator, JAPANESE
 from asset_index import AssetIndex
 from item_index import reference_ids
 
-VERSION = '1.09'
+VERSION = '1.10'
 MESSAGE_TABLES = ('Ride','Person','Job','Skill','Item','Clan','Roster','ScoutInfo','System_Facility','System_Notice','System_Hub','System_Gmap','System_Dungeon','System','BattleTitle','Spot','Divination','Shop','Legion')
 FORMATS = {'u8': 'B', 's8': 'b', 'b8': 'B', 'bool': 'B', 'u16': 'H',
            's16': 'h', 'b16': 'H', 'u32': 'I', 's32': 'i', 'b32': 'I', 'int':'i'}
@@ -167,7 +167,7 @@ class Binary:
     def string(self, pointer: int) -> str:
         return self.cstring(pointer + 32) if pointer else ''
 
-    def groups(self):
+    def _group_headers(self):
         pos = 32
         while True:
             pos = self.raw.find(b'\x01\x12\x25\x20', pos, 32 + self.size)
@@ -176,8 +176,41 @@ class Binary:
             if pos + 32 <= 32 + self.size:
                 name, width, count, schema = struct.unpack_from('<QIIQ', self.raw, pos + 8)
                 if 0 < count < 512 and 32 <= width < 8192 and schema + 32 + count * 32 <= pos:
-                    yield self.string(name), width, count, schema + 32
+                    yield pos, (self.string(name), width, count, schema + 32)
             pos += 4
+
+    def groups(self):
+        for _, group in self._group_headers():
+            yield group
+
+    def group_rows(self, schema, count):
+        """Return the absolute row start and optional number of top-level rows.
+
+        Full descriptors link back to themselves and reference a relocatable
+        array. Compact schemas have only the field list followed by inline rows.
+        All registered pointer slots and targets are relative to the data body.
+        """
+        for pos, group in self._group_headers():
+            if group[2:] != (count, schema):
+                continue
+            body = pos - 32
+            if (body + 64 not in self.pointers or
+                    self.raw[pos + 40:pos + 48] != self.raw[pos + 8:pos + 16]):
+                return schema + count * 32, None
+            if body + 80 > self.size:
+                raise DataError('Truncated row descriptor.')
+            amount, back, first = struct.unpack_from('<H12xQQ', self.raw, pos + 50)
+            if back != body or body + 72 not in self.pointers:
+                raise DataError('Invalid row descriptor links.')
+            kind = struct.unpack_from('<I', self.raw, pos + 4)[0]
+            stride = 48 if kind == 2 else group[1]
+            if first < schema - 32 + count * 32 or first + amount * stride > self.size:
+                raise DataError('Group rows are outside the data section.')
+            return first + 32, amount
+        raise DataError('Missing row descriptor.')
+
+    def row_start(self, schema, count):
+        return self.group_rows(schema, count)[0]
 
 
 @dataclass(frozen=True)
@@ -225,7 +258,7 @@ class EditableTable(Binary):
         if self.prefix == 'PID_' and self.by_offset[0x30].name != '通し番号':
             raise DataError('Character serial layout differs.')
         self.records = []
-        start = schema + count * 32
+        start = self.row_start(schema, count)
         for index in range(65536):
             offset = start + index * self.stride
             if offset + self.stride > 32 + self.size:
@@ -840,7 +873,7 @@ class CollectionTable(EditableTable):
         self.by_offset={f.offset:f for f in self.fields};self.collections=[];self.rows_by_table={};self.records=[]
         entries=sorted(((key,at) for key,at in self.labels.items() if key.startswith(self.prefix)),key=lambda pair:pair[1])
         if not entries:raise DataError(f'No {self.prefix} collections were found in Growth.bin.')
-        collection_start=schema+count*32
+        collection_start=self.row_start(schema,count)
         for index,(key,at) in enumerate(entries):
             if at!=collection_start+index*48 or at+48>32+self.size:
                 raise DataError(f'{self.prefix} collection headers differ from the supported layout.')
@@ -1022,6 +1055,37 @@ from event_data import create_models as create_event_models,EVENT_FILES
 EventData,EventView=create_event_models(Binary,EditableTable,CollectionTable,Field,Record,DataError)
 
 
+def is_choreless(documents):
+    """Recognize the supplied v1.5 base, including re-exported copies."""
+    tables = {d.filename: d for d in documents.values()}
+    # A stable event table identifies the base even in a partial workspace.
+    timeline = tables.get('Timeline_Com.bin')
+    if getattr(timeline, 'fingerprint', '') == 'e179e1cdc753dbe2f7ba275ba20ea0c1715cd30675b1435125bad3ae940f33c4':
+        return True
+    # Match independent native markers, never a user's directory name.
+    people = getattr(tables.get('Person.bin'), 'labels', {})
+    items = getattr(tables.get('Item.bin'), 'labels', {})
+    skills = getattr(tables.get('Skill.bin'), 'labels', {})
+    return sum(('IID_MOD_BowManual' in items and 'IID_MOD_FistTreatise' in items,
+                'SID_MOD_Gamble2' in skills,
+                any(pid.startswith('PID_MOD_SK66_DN_') for pid in people))) >= 2
+
+
+def check_base_patches(documents, payload=None):
+    if not is_choreless(documents):
+        return
+    from mount_data import FILENAME as mounts
+    from battalion_data import FILENAME as battalions
+    if payload is None:
+        files = {d.filename for d in documents.values()}
+        tutorials = any(getattr(d, 'tutorial_programs', ()) for d in documents.values())
+    else:
+        files = set(payload)
+        tutorials = any(isinstance(v, dict) and v.get('tutorial_programs') for v in payload.values())
+    if tutorials or files.intersection((mounts, battalions)):
+        raise DataError('Choreless mode disables CCK tutorial, buyable mount and buyable battalion patches. Use a project without these patches.')
+
+
 def suite_project(documents):
     return {'format':'fw-hacking-suite-project-v2' if any(doc.filename.startswith('Script/') for doc in documents.values()) else 'fw-hacking-suite-project-v1',
             'documents':{doc.filename:doc.project() for doc in documents.values()}}
@@ -1060,6 +1124,7 @@ def load_suite_project(documents, project):
             if filename not in EVENT_FILES:raise DataError('Unsupported event source file.')
         if filename is None:raise DataError('Unsupported project format.')
         payload = {filename:project}
+    check_base_patches(documents, payload)
     missing = set(payload)-set(by_name)
     if missing:raise DataError('Open the source tables first: '+', '.join(sorted(missing)))
     before = {name:doc.snapshot_edits() for name,doc in by_name.items()}
@@ -1067,6 +1132,9 @@ def load_suite_project(documents, project):
         for name,doc in by_name.items():
             if name not in payload:doc.clear_edits()
         for name,content in payload.items():by_name[name].load_project(content)
+        if is_choreless(documents):
+            from tutorial_data import validate_export
+            validate_export(documents)
         validate_new_item_ids(documents)
         validate_new_skill_ids(documents)
     except Exception:
@@ -1081,10 +1149,13 @@ def export_suite(documents, sources, directory, names_directory=None):
     from skill_messages import GENERATED_PATHS as SKILL_MESSAGE_PATHS,build_outputs as build_skill_messages
     from text_data import MessageDocument,valid_source as valid_message_source
     generated_paths=GENERATED_PATHS|SKILL_MESSAGE_PATHS
+    check_base_patches(documents)
     validate_export(documents)
     validate_new_item_ids(documents)
     validate_new_skill_ids(documents)
     directory = Path(directory)
+    if is_choreless(documents) and (directory/'exefs').exists():
+        raise DataError('Choose a separate mod folder without exefs. Keep the Choreless installation and IPS files separate.')
     manifest = directory/'suite-edits.json'
     owned = set();generated_owned={};message_owned={}
     if manifest.exists():
@@ -1400,6 +1471,7 @@ def main():
             tools_menu.add_command(label='Forced tutorials…', command=lambda:__import__('tutorial_ui').open_editor(self))
             tools_menu.add_command(label='Buyable mounts…', command=lambda:__import__('mount_ui').open_editor(self))
             tools_menu.add_command(label='Buyable battalions…', command=lambda:__import__('battalion_ui').open_editor(self))
+            self.tools_menu=tools_menu
             menu.add_cascade(label='Tools', menu=tools_menu)
             self.configure(menu=menu)
             top = ttk.Frame(self, padding=(8, 6)); top.pack(fill='x')
@@ -2043,6 +2115,12 @@ def main():
                 show_entry(self,self.doc.by_pid[entry_target]);self.notebook.select(0)
             return True
 
+        def refresh_base_mode(self):
+            active=is_choreless(self.documents)
+            self.title(f"{APP_NAME} {VERSION}" + (" · Choreless · CCK patches off" if active else ""))
+            for label in ('Forced tutorials…','Buyable mounts…','Buyable battalions…'):
+                self.tools_menu.entryconfigure(label,state='disabled' if active else 'normal')
+
         def open_data(self,path=None,prepared=None):
             if self.documents:
                 if not self.apply(True):return
@@ -2062,6 +2140,7 @@ def main():
                 if text_window and text_window.winfo_exists():text_window.destroy()
                 self.clear_previews();self.widgets={};self.current=None
                 self.documents=documents;self.sources=sources;self.doc=None
+                self.refresh_base_mode()
                 self.data_directory=base.resolve();self.current_aid=None;self.current_aid_source=None
                 self.project_path=None;self.names_directory=None;self.learning_row=None
                 from deployment_data import battle_links

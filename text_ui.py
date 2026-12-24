@@ -39,6 +39,7 @@ def restore_workspace(app,documents,sources,base):
     for tab in app.notebook.tabs():app.nametowidget(tab).destroy()
     for row in app.tree.get_children():app.tree.delete(row)
     app.documents=documents;app.sources=sources;app.data_directory=Path(base).resolve();app.project_path=None
+    app.refresh_base_mode()
     app.names={};app.base_names={};app.names_directory=None;app.catalog={};app.suggestion_cache.clear()
     app.heading.set('Text project');app.details.set('Use Tools → Text editor to edit messages.');app.count_label.configure(text='Text workspace')
     app.path_label.configure(text='Original message banks stay unchanged. Export writes edited banks to a separate mod.')

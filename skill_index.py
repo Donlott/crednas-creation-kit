@@ -101,8 +101,9 @@ class SkillIndex:
                 if kind in ('string','data','string[]','data[]','string[,]','data[,]'):
                     fields.append((binary.string(n),kind,offset))
             total=0
+            start=binary.row_start(schema,count)
             for i in range(65536):
-                at=schema+count*32+i*stride
+                at=start+i*stride
                 if at+stride>32+binary.size or struct.unpack_from('<HH',binary.raw,at+16)!=(i,1):break
                 key=binary.string(struct.unpack_from('<Q',binary.raw,at+8)[0]);total+=1
                 for name,kind,offset in fields:

@@ -198,6 +198,9 @@ def load_with_scripts(documents,sources,base,project,loader=None):
     if loader is None:
         from fw_editor import load_suite_project
         loader=load_suite_project
+    from fw_editor import check_base_patches
+    if isinstance(project.get('documents'),dict):
+        check_base_patches(documents,project['documents'])
     trial_docs=dict(documents);trial_sources=dict(sources)
     prepare_project(trial_docs,trial_sources,base,project)
     from text_data import prepare_project as prepare_messages

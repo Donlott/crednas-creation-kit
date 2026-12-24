@@ -73,7 +73,7 @@ class ItemIndex:
                 kind=b.string(k)
                 if kind in ('string','data','string[]','data[]'):
                     fields.append((fields_en.get(b.string(n),b.string(n)),kind,offset))
-            start=schema+count*32
+            start=b.row_start(schema,count)
             for i in range(65536):
                 at=start+i*48
                 if at+48>32+b.size:break

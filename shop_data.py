@@ -31,7 +31,7 @@ def create_model(CollectionTable,Field,Record,DataError):
                 raise DataError('Unsupported '+self.filename+' '+self.title+' layout.')
             self.collections=[];self.records=[];self.names={};self.rows_by_table={};self.row_location={};self.collection_offsets=[]
             self.added_entries={};self._addition_values={}
-            start=schema+count*32
+            start=owner.row_start(schema,count)
             def append(at,index,table):
                 if at<32 or at+self.stride>32+self.size or struct.unpack_from('<HH',self.raw,at+16)!=(index,1):
                     raise DataError('Shop/loot entry header differs from the supported layout.')

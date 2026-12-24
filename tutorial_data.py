@@ -380,6 +380,9 @@ def programs_for_document(doc):
 
 
 def apply_choices(documents,choices):
+    from fw_editor import is_choreless
+    if is_choreless(documents):
+        raise TutorialError('CCK tutorial patches are disabled for Choreless.')
     if not isinstance(choices,dict) or any(k not in BY_KEY or type(v) is not bool for k,v in choices.items()):
         raise TutorialError('Unknown tutorial choice.')
     expanded=dict(choices)
@@ -434,6 +437,18 @@ def validate_requirements(documents):
 
 def validate_export(documents):
     """Reject obsolete shortcuts and missing unlock guards."""
+    from fw_editor import is_choreless, check_base_patches
+    if is_choreless(documents):
+        check_base_patches(documents)
+        # Timeline-only presets have no script flag. Recognize actual recipe
+        # edits against reviewed rows while leaving pre-existing events alone.
+        for preset in PRESETS:
+            if not preset.argument_edits and preset.key not in LEGACY:continue
+            try:state=table_state(documents,preset)
+            except TutorialError:continue
+            if state in ('hooked','partial','legacy'):
+                raise TutorialError('Remove the CCK tutorial edits before using Choreless: '+preset.title)
+        return
     validate_requirements(documents)
     for preset in PRESETS:
         # Command recipes are ordinary source-guarded argument edits. Required
